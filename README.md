@@ -35,5 +35,15 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 | `scripts/build_public_dataset.py` | Ghép IT và SoICT-24: khử trùng lặp, ánh xạ lớp, chia tập theo nhóm, xuất zip lên Drive |
 | `scripts/train.py` | Train theo `configs/experiments/expNN.yaml` (có các chế độ `--smoke` và `--resume`) |
 | `scripts/track_video.py` | Detect và chạy ByteTrack trên video, xuất video đã vẽ box kèm CSV các track |
+| `scripts/make_colab_notebook.py` | Sinh `notebooks/colab_train.ipynb`. **Không sửa notebook bằng tay**: sửa script này rồi chạy lại |
 
 Trên Colab: mở `notebooks/colab_train.ipynb` (File → Open notebook → GitHub → `allking1/traffic-yolo`).
+
+## Kiểm tra trước khi push
+
+```powershell
+python scripts/make_colab_notebook.py
+python -m pytest -q tests
+```
+
+`tests/` kiểm tra cú pháp từng ô của notebook (bao gồm lệnh `!` và `%`), kiểm tra config và các hàm tiện ích, và kiểm tra rằng script báo lỗi rõ ràng khi thiếu file. Bộ test chạy trên CPU trong vài giây.
