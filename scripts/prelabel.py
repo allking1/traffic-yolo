@@ -314,7 +314,7 @@ def main(argv: list[str] | None = None) -> None:
             rows.append({"file": f.name, "n_boxes": len(dets), **{n: counts.get(n, 0) for n in NAMES}, **st})
             total.update(st)
             total.update({f"n_{n}": counts.get(n, 0) for n in NAMES})
-            if (k + 1) % 50 == 0 or k + 1 == len(imgs):
+            if (k + 1) % 25 == 0 or k + 1 == len(imgs):
                 print(f"  {k + 1}/{len(imgs)} frame, {time.time() - t0:.0f} s")
 
         keys = list(dict.fromkeys(k for r in rows for k in r))

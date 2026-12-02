@@ -171,11 +171,16 @@ Kết quả mong đợi: dòng `[xong] 300 frame, trung bình khoảng 15–30 b
     ("code", f"""
 %cd /content/traffic-yolo
 from pathlib import Path
+import torch
 need = [Path('{DRIVE}/datasets/gate_frames_v1.zip'), Path('{DRIVE}/runs/{RUN}/weights/best.pt')]
 for f in need:
     print('OK   ' if f.is_file() else 'THIẾU', f)
+DEV = '0' if torch.cuda.is_available() else 'cpu'
+if DEV == 'cpu':
+    print('CẢNH BÁO: runtime KHÔNG có GPU -> chạy trên CPU, chậm (có thể hơn 1 giờ cho 300 frame).')
+    print('  Nên thử lại: Runtime > Change runtime type > T4 GPU. Hoặc báo để chạy trên máy local.')
 if all(f.is_file() for f in need):
-    !python scripts/prelabel.py --device 0
+    !python scripts/prelabel.py --device {{DEV}}
 """),
 ]
 
