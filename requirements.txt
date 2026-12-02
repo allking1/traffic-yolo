@@ -7,3 +7,4 @@ matplotlib
 seaborn
 pyyaml
 tqdm
+tabulate             # pandas.to_markdown (scripts/compare_tracks.py)

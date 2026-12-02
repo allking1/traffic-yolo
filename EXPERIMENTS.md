@@ -5,7 +5,7 @@ Mỗi thí nghiệm ghi một dòng và **chỉ thay đổi một yếu tố** s
 | Run | Ngày | Thay đổi | Data | mAP50 | mAP50-95 | AP từng lớp (bicycle / motorbike / car / large_vehicle) | Thời gian | Nhận xét |
 |---|---|---|---|---|---|---|---|---|
 | baseline0_coco_y11s | 02/12 | COCO pretrained, chưa fine-tune | (chưa có tập test cổng trường) | – | – | – | – | Chỉ quan sát định tính trên 8 giây của video 3, xem ghi chú bên dưới |
-| exp01_y11s_640_public_v0 | | Fine-tune YOLO11s, tham số mặc định, 40 epoch | public_v0 (val: IT + SoICT, không phải cảnh cổng) | | | | | |
+| exp01_y11s_640_public_v0 | 02/12 | Fine-tune YOLO11s, tham số mặc định, 40 epoch | public_v0 (train 10 685 / val 1 326, val không phải cảnh cổng; chưa có test) | 0.871 | 0.644 | 0.726 / 0.931 / 0.928 / 0.899 | 2h02 (184 s/epoch, T4) | Trên video cổng: phát hiện gấp ~2 lần số xe máy so với COCO, nhưng nhận người đi bộ thành motorbike, gần như không phát hiện ô tô, và sót nhiều xe trong cụm đông. Xem [docs/exp01_analysis.md](docs/exp01_analysis.md) |
 
 ## Ghi chú
 
