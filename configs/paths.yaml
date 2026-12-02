@@ -1,0 +1,11 @@
+# Đường dẫn theo môi trường. src/gatecount/paths.py tự chọn khối "colab" nếu có /content.
+local:
+  raw_data: D:/traffic-yolo/data         # dataset gốc — CHỈ ĐỌC
+  raw_videos: D:/traffic-yolo/video      # video gốc — CHỈ ĐỌC
+  work: D:/traffic-yolo/work             # dataset đã build, file tạm (gitignore)
+  drive: D:/Drive/DL-traffic             # Google Drive for desktop (đồng bộ)
+colab:
+  raw_data: null
+  raw_videos: /content/drive/MyDrive/DL-traffic/videos
+  work: /content/work                    # giải nén dataset vào đây (đĩa local của Colab, nhanh)
+  drive: /content/drive/MyDrive/DL-traffic

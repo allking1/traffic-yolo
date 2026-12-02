@@ -1,0 +1,63 @@
+{
+  "name": "public_v0",
+  "classmap": "vehicles_v0",
+  "names": [
+    "bicycle",
+    "motorbike",
+    "car",
+    "large_vehicle"
+  ],
+  "soict_step": 2,
+  "images": {
+    "train": 10685,
+    "val": 1326
+  },
+  "images_by_source": {
+    "train/intersection_traffic": 6572,
+    "val/intersection_traffic": 826,
+    "train/soict24": 4113,
+    "val/soict24": 500
+  },
+  "instances": {
+    "train": {
+      "car": 43151,
+      "motorbike": 130447,
+      "large_vehicle": 10240,
+      "bicycle": 1360
+    },
+    "val": {
+      "car": 5305,
+      "motorbike": 18029,
+      "large_vehicle": 1523,
+      "bicycle": 215
+    }
+  },
+  "val_groups": [
+    "it:12h_12_9_22",
+    "it:12h_19_9_22",
+    "it:12h_22_9_22",
+    "it:16h_25_9_22",
+    "it:Cua-Nam-Dien-Bien-Phu_16h-5-9-22",
+    "it:Dai-Co-Viet-Giai-Phong_7h30-6-9-22",
+    "it:Dai-Co-Viet-Giai-Phong_7h30-7-9-22",
+    "it:Giang-Vo-Lang-Ha_16h-30-15-9-22",
+    "it:Giang-Vo-Lang-Ha_16h-30-7-9-22",
+    "it:Giang-Vo-Lang-Ha_16h30-25-9-22",
+    "it:Lang-Ha-Thai-Ha-1-_16h30-7-9-22",
+    "it:Ly-Thuong-Kiet-Ba-Trieu_16h-15-9-22-2-",
+    "it:Ly-Thuong-Kiet-Hang-Bai_16h-7-9-22",
+    "it:Nguyen-Thai-Hoc-Ton-Duc-Thang_16h30-5-9-22",
+    "it:Pho-Hue-Tran-Khat-Chan_7h30-5-9-22",
+    "soict:cam_07"
+  ],
+  "n_groups": {
+    "intersection_traffic": 128,
+    "soict24": 10
+  },
+  "label_fixes": {
+    "dropped_degenerate": 8,
+    "empty_images": 2,
+    "clipped": 2,
+    "missing_label_file": 1
+  }
+}

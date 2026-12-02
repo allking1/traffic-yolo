@@ -1,0 +1,26 @@
+# Dữ liệu và output — KHÔNG commit (nằm trên máy / Drive)
+data/
+video/
+videos/
+work/
+runs/
+exports/
+*.pt
+*.onnx
+*.zip
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.avi
+*.cache
+
+# Python / Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Local
+.claude/settings.local.json
+.env

@@ -1,0 +1,9 @@
+# Ghim version để kết quả tái lập được giữa local và Colab.
+# Colab đã có sẵn torch/torchvision bản CUDA -> KHÔNG ghim torch ở đây.
+ultralytics==8.4.220
+lap>=0.5.12          # ByteTrack cần
+pandas
+matplotlib
+seaborn
+pyyaml
+tqdm

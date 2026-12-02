@@ -1,0 +1,12 @@
+# Môi trường local (CPU) cho Claude Code: kiểm tra dữ liệu, thử nghiệm nhỏ, chạy video ngắn.
+# Tạo:  conda env create -f environment.yml
+# Torch bản CPU cài riêng:  pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+name: traffic-yolo
+channels: [defaults]
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - -r requirements.txt
+      - pytest
+      - ipykernel

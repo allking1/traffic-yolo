@@ -1,0 +1,17 @@
+# exp01 — Thử nghiệm đầu tiên: fine-tune YOLO11s (pretrained COCO) trên dataset công khai public_v0.
+# Mục đích: kiểm tra toàn bộ pipeline và xem model học từ camera giao thông có chạy được trên video cổng trường.
+# Lớp: bicycle, motorbike, car, large_vehicle (chưa có person — xem configs/classmap/vehicles_v0.yaml).
+name: exp01_y11s_640_public_v0
+model: yolo11s.pt        # trọng số pretrained COCO, ultralytics tự tải
+data: public_v0          # -> <drive>/datasets/public_v0.zip
+
+train:                   # truyền thẳng vào model.train(); tham số khác giữ mặc định ultralytics
+  epochs: 40
+  patience: 10           # dừng sớm nếu mAP val không tăng sau 10 epoch
+  imgsz: 640
+  batch: 16              # T4 16GB chạy thoải mái với cỡ s @640
+  workers: 2             # Colab Free chỉ có 2 CPU
+  seed: 0
+  deterministic: true
+  cache: false           # 12k ảnh không vừa RAM Colab (~12GB)
+  plots: true

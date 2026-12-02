@@ -1,0 +1,26 @@
+# Bộ lớp THỬ (public_v0): chỉ phương tiện, vì IT và SoICT không có nhãn người.
+# Bộ lớp chính thức sau này sẽ thêm `person` (xem PLAN.md mục 1).
+names: [bicycle, motorbike, car, large_vehicle]
+
+# id gốc -> tên lớp mới. Lớp không có trong map sẽ bị bỏ.
+sources:
+  intersection_traffic:   # data.yaml gốc: ['bicycle','bus','car','motorcycle']
+    0: bicycle
+    1: large_vehicle      # bus
+    2: car
+    3: motorbike
+  soict24:                # đã kiểm tra bằng mắt (scripts/viz_labels.py), 02/12
+    0: motorbike          # ngày
+    1: car
+    2: large_vehicle      # coach / van 16 chỗ
+    3: large_vehicle      # truck / container
+    4: motorbike          # đêm
+    5: car
+    6: large_vehicle
+    7: large_vehicle
+  coco:                   # dùng khi chạy model COCO chưa fine-tune (baseline 0)
+    1: bicycle
+    2: car
+    3: motorbike          # motorcycle
+    5: large_vehicle      # bus
+    7: large_vehicle      # truck

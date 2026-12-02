@@ -1,0 +1,15 @@
+# ByteTrack — khai báo tường minh (không dựa vào mặc định của ultralytics).
+# Camera cố định -> không cần bù chuyển động camera (GMC), nên ByteTrack là đủ.
+#
+# Ý tưởng ByteTrack: ghép 2 tầng.
+#   Tầng 1: box conf >= track_high_thresh ghép với track hiện có (IoU + Kalman).
+#   Tầng 2: box conf thấp (track_low_thresh..high) dùng để "cứu" track đang bị che khuất,
+#           thay vì vứt bỏ như các tracker chỉ dùng box conf cao.
+tracker_type: bytetrack
+track_high_thresh: 0.25  # box đủ tin cậy cho tầng ghép 1
+track_low_thresh: 0.1    # box yếu vẫn được dùng ở tầng 2 (giữ ID khi bị che)
+new_track_thresh: 0.25   # box không ghép được với track nào mà conf >= ngưỡng này thì mở track mới
+track_buffer: 60         # số frame (đã lấy mẫu) giữ track bị mất trước khi xóa.
+                         # Mặc định 30; tăng lên vì cổng trường che khuất nhiều (cây, xe đè nhau).
+match_thresh: 0.8        # ngưỡng chi phí ghép (1 - IoU). Cao hơn = dễ ghép hơn
+fuse_score: True         # trộn conf vào chi phí ghép
