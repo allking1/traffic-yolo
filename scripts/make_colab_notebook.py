@@ -35,6 +35,7 @@ Notebook này cố tình **mỏng**: mọi logic nằm trong `scripts/` của re
 | 5. Train | Train đầy đủ (~1–2 giờ, để tab mở) |
 | 6. Resume | Chỉ khi bước 5 bị ngắt giữa chừng (chạy lại 1 → 3 trước) |
 | 7. Video | Sau khi bước 5 xong |
+| 8. Gán nhãn sẵn frame cổng | Chạy 1 → 3 rồi chạy thẳng bước 8 (không cần train) |
 
 Mọi kết quả ghi vào Drive `My Drive/DL-traffic/` và tự đồng bộ về máy.
 """),
@@ -156,6 +157,25 @@ Lớp COCO giữ lại: 0 person, 1 bicycle, 2 car, 3 motorcycle, 5 bus, 7 truck
 V = '{DRIVE}/videos'
 OUT0 = '{DRIVE}/exports/track/coco_y11s'
 !python scripts/track_video.py --weights yolo11s.pt --video "{{V}}/video 3.MOV" --out "{{OUT0}}" --stride 2 --classes 0 1 2 3 5 7 --device 0
+"""),
+    ("md", """
+## 8. Gán nhãn sẵn 300 frame cổng trường (bước B, khoảng 5–10 phút)
+Gộp 2 model: **exp01** cho `motorbike` (box đã bao người lái) và **yolo11x COCO** cho `person`, `bicycle`, `car`, `large_vehicle`.
+Luật gộp xem docstring của `scripts/prelabel.py`. Lần đầu sẽ tự tải `yolo11x.pt` (khoảng 110 MB).
+
+- Đầu vào: `My Drive/DL-traffic/datasets/gate_frames_v1.zip` (đã tô đen ngoài ROI).
+- Đầu ra: `My Drive/DL-traffic/datasets/gate_frames_v1_prelabeled.zip`, import thẳng vào Roboflow (dạng YOLO).
+
+Kết quả mong đợi: dòng `[xong] 300 frame, trung bình khoảng 15–30 box/frame`, kèm số box theo lớp và số lần mỗi luật được áp dụng.
+"""),
+    ("code", f"""
+%cd /content/traffic-yolo
+from pathlib import Path
+need = [Path('{DRIVE}/datasets/gate_frames_v1.zip'), Path('{DRIVE}/runs/{RUN}/weights/best.pt')]
+for f in need:
+    print('OK   ' if f.is_file() else 'THIẾU', f)
+if all(f.is_file() for f in need):
+    !python scripts/prelabel.py --device 0
 """),
 ]
 

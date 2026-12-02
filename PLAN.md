@@ -16,6 +16,9 @@
 | Baseline 0: COCO YOLO11s chưa fine-tune | ✅ Chỉ định tính trên video 3 |
 | **exp01:** fine-tune YOLO11s trên public_v0 | ✅ mAP50 0.871 trên val công khai. Đã chạy trên video 1 và 3, đã phân tích (`docs/exp01_analysis.md`) |
 | Frame cổng trường có nhãn (tập test thật) | ❌ **Chưa có.** Đây là việc ưu tiên số 1 (mục 6, bước A–C) |
+| Bước A: trích frame | ✅ 300 frame, ROI bám theo camera. Bảo đã duyệt ROI (02/12). Zip nằm ở Drive `datasets/gate_frames_v1.zip` (102 MB, đã kiểm tra md5) |
+| Bước B: gán nhãn sẵn | 🟡 `scripts/prelabel.py` xong, đã có test. **Chờ Bảo chạy ô 8 trên Colab** |
+| **Camera bị trôi** (phát hiện 02/12) | ✅ Đã xử lý bằng ORB + homography (`src/gatecount/stabilize.py`): 498/498 ứng viên khớp được, độ lệch nền giảm khoảng 60% (mục 4a) |
 | Lớp `person` | ❌ Chưa có trong model fine-tune |
 | Logic đếm qua vạch | ❌ Chưa viết |
 | Đếm tay ground truth | ❌ Chưa làm |
@@ -41,7 +44,9 @@
 | Người lái xe máy | **Chọn cách đơn giản nhất:** box `motorbike` bao luôn người lái, người lái không gán `person` (giống IT và SoICT). Không viết logic tách hoặc gộp riêng, trừ khi gây lỗi đếm rõ ràng. | Bảo, 02/12 |
 | Nơi chạy việc nặng | **Train, chạy video dài và gán nhãn tự động bằng model lớn đều chạy trên Colab.** Máy local chỉ viết code, kiểm tra dữ liệu, chạy thử rất nhỏ. | Bảo, 02/12 |
 | Video quay thêm | Nhóm quay thêm giờ cao điểm, cùng góc máy (hướng dẫn ở mục 8) | Bảo, 02/12 |
-| Gán nhãn frame cổng trường | **Claude đề xuất, Bảo CHƯA xác nhận:** khoảng 300 frame, gán nhãn sẵn tự động rồi nhóm sửa. Bằng chứng từ exp01 ủng hộ việc này. → **Hỏi Bảo đầu phiên** (mục 9). | |
+| Gán nhãn frame cổng trường | **Đồng ý:** khoảng 300 frame, gán nhãn sẵn tự động rồi nhóm sửa trên **Roboflow** (bản free). Chưa rõ ai sửa nhãn. | Bảo, 02/12 |
+| Vùng gán nhãn | **Chỉ trong ROI cổng.** Phần ngoài ROI tô đen ở cả lúc train lẫn suy luận. ROI cũng là kỹ thuật tiền xử lý phải chứng minh bằng số liệu (bước H). | Bảo, 02/12 |
+| Video quay thêm (trạng thái) | **Sắp quay**, chưa có file. Làm trước trên 4 video cũ, chừa chỗ thêm video mới. | Bảo, 02/12 |
 | Dataset người riêng (CrowdHuman, VisDrone…) | Không làm ngay. Chỉ thêm như một thí nghiệm riêng nếu AP của `person` thấp. Nếu thêm thì phải gán nhãn tự động các lớp còn thiếu, nếu không chúng thành mẫu âm. | 02/12 |
 
 ---
@@ -145,7 +150,54 @@ Instance train: motorbike 130k, car 43k, large_vehicle 10k, bicycle 1.4k.
 | video 3.MOV | 05/10 14:08 | 181 s | 1920x1080, 59.96 fps, hevc. **Rất đông** |
 | video 4.MOV | 05/10 14:30 | 194 s | 1920x1080, 59.96 fps, hevc |
 
+Giờ quay trong bảng lấy từ metadata (atom `mvhd`, UTC, đã cộng 7 giờ) và được khai báo ở `configs/videos.yaml`. Đây là registry duy nhất cho video: id, giờ quay, setup ROI.
+
 Đặc điểm cảnh: nhìn chéo từ trên cao; cụm xe máy dày đặc, che khuất nhiều (cây, mái che bên phải, xe đè nhau); nhiều học sinh đi bộ; phía xa có đường phố với xe chạy ngang (sau này cần ROI); có xe máy đỗ cạnh nhà bảo vệ.
+
+### 4a. Camera không cố định (phát hiện 02/12, quan trọng)
+
+**Mỗi buổi quay đặt máy một kiểu.** v1, v2 và v3/v4 lệch khung nhau, nên `configs/roi/gate.yaml` có 3 setup (hình `docs/figures/roi_v*.jpg`).
+
+**Trong cùng một video, khung hình cũng trôi.** Đo bằng ORB + homography so với frame đầu, mỗi 5 giây, theo pixel của khung 1920x1080:
+
+| Video | Độ trôi dọc | Ghi chú |
+|---|---|---|
+| v1 | rung ±20–75 px | |
+| v2 | trôi tới khoảng 37 px | |
+| v3 | 0 → 75 px trong 80 s đầu, **nhảy lên khoảng 155 px ở giây 80–90**, sau đó khoảng 145–180 px | |
+| v4 | 0 → 130 px trong 30 s đầu, sau đó 130–185 px | |
+
+Độ trôi ngang nhỏ (dưới 30 px). Máy giống như bị ngả dần (chân máy lỏng hoặc cầm tay). Hình minh họa: `docs/figures/camera_drift_v3_v4.jpg`.
+
+**Hệ quả:**
+- ROI và vạch đếm cố định theo pixel bị lệch tới khoảng 17% chiều cao khung hình.
+- Giả định "camera cố định nên không cần bù chuyển động" trong CLAUDE.md mục 4 **sai** với dữ liệu thật.
+- Tracking ít bị ảnh hưởng, vì trôi chậm (vài px mỗi giây).
+- Phát hiện nhờ thước đo độ đông của `extract_frames.py`: activity đầu v4 cao bất thường.
+
+**Đã làm (02/12): đăng ký ảnh (image registration)**, theo đúng hướng dưới đây.
+- Code: `src/gatecount/stabilize.py`, `roi.py` (`polygon_in_frame`, `make_stabilizer`).
+- Frame tham chiếu: `configs/roi/ref/*.jpg`.
+- Script kiểm tra: `scripts/check_roi.py`, cho ra ảnh lưới và bảng số liệu ở `docs/figures/roi_stabilization/`.
+
+Kết quả kiểm tra (mỗi 8 giây một frame; lệch nền là sai khác trung bình trên vùng nền tĩnh so với frame tham chiếu, thang 0–255):
+
+| Video | Frame khớp được | Inlier min / median | Dịch dọc (px) | Lệch nền trước → sau bù |
+|---|---|---|---|---|
+| v1 | 8/8 | 486 / 773 | −8 .. +34 | 32.9 → 12.3 |
+| v2 | 8/8 | 618 / 776 | −6 .. +21 | 42.9 → 16.7 |
+| v3 | 23/23 | 197 / 356 | −161 .. +21 | 46.6 → 16.5 |
+| v4 | 25/25 | 336 / 447 | −92 .. +95 | 53.3 → 21.7 |
+
+Phần lệch nền còn lại sau bù đến từ người, xe, lá cây và ánh sáng, không phải do khớp sai: kiểm tra bằng mắt thấy ROI bám đúng nhà bảo vệ, trụ cổng và cầu thang ở mọi frame. **Việc còn lại:** dùng lại `Stabilizer` trong logic đếm (bước F) để quy đổi điểm neo của box về tọa độ tham chiếu.
+
+Quỹ đạo track của exp01 (v1, v3) cho thấy xe đi từ lối cổng sang trái và xuống góc dưới bên trái; gần như không có xe rẽ vào làn dưới mái che. Vì vậy giữ ROI loại khu mái che. Vạch đếm sẽ đặt **trong** ROI, lùi vào sân khoảng 100–150 px so với ngưỡng cổng, không trùng biên ROI.
+
+**Mô tả hướng xử lý (gốc):**
+- Với mỗi setup, chọn một frame tham chiếu: chính frame đã dùng để vẽ ROI.
+- Với mỗi frame: tìm ORB keypoint trên phần nền tĩnh (nhà, cổng, hàng rào), khớp với frame tham chiếu, ước lượng homography bằng RANSAC.
+- Biến đổi đa giác ROI sang frame hiện tại để tô đen cho đúng; quy đổi điểm neo của box về tọa độ tham chiếu trước khi xét qua vạch.
+- Đây là một **kỹ thuật xử lý ảnh trên đầu vào có thể đo bằng số liệu** (tiêu chí 2 của cô): so sai số đếm khi bật và tắt bù chuyển động.
 
 **Output đã có trên Drive:**
 - `runs/exp01_y11s_640_public_v0/` (`best.pt`, `results.csv`, `run_meta.json`, các biểu đồ).
@@ -167,7 +219,15 @@ Instance train: motorbike 130k, car 43k, large_vehicle 10k, bicycle 1.4k.
 
 Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ trực tiếp tiêu chí chấm.
 
-### A. Trích frame cổng trường để gán nhãn (🖥, ngày 03/12)
+### A. Trích frame cổng trường để gán nhãn (🖥, ngày 03/12). 🟡 Đã chạy, chờ sửa ROI theo mục 4a
+**Đã làm (02/12):**
+- `scripts/extract_frames.py`: ứng viên 1 frame/giây; độ đông ước lượng bằng nền median trượt ±30 s; chọn 70% theo độ đông có loại frame gần trùng, 30% rải đều; quota tỉ lệ theo độ dài video (v1 37, v2 37, v3 109, v4 117).
+- Output gồm `images/` (đã tô ngoài ROI), `images_raw/`, `previews/`, `manifest.csv` (có giờ thực tế) và zip.
+- `src/gatecount/roi.py`, `src/gatecount/videos.py`, `configs/roi/gate.yaml`, `configs/videos.yaml`, cùng 12 test.
+- ✅ ROI đã được dời theo homography của từng frame (mục 4a). Manifest có thêm các cột `inliers`, `shift_x`, `shift_y`, `reg_status`; H của từng frame lưu ở `homographies.json`.
+- ✅ Bảo đã duyệt ROI (02/12); zip đã ở Drive `datasets/gate_frames_v1.zip`. **Đừng chạy lại với `--overwrite` sau khi nhóm đã bắt đầu gán nhãn**, vì tên và nội dung frame có thể thay đổi.
+
+**Mô tả gốc:**
 - Viết `scripts/extract_frames.py`:
   - Lấy mẫu khoảng 1 frame mỗi 1–2 giây từ cả 4 video (cộng video mới nếu có).
   - Chọn frame **đa dạng**: ưu tiên frame đông (dùng số box từ CSV tracking đã có) và **loại frame gần trùng** (so độ khác biệt với frame đã chọn).
@@ -176,7 +236,18 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 - Mục tiêu khoảng 300 frame, dồn nhiều hơn vào video 3 và 4 vì là cảnh đông.
 - Xong khi: có `work/gate_frames/` và zip để upload lên công cụ gán nhãn.
 
-### B. Gán nhãn sẵn tự động (☁, khoảng 15 phút GPU)
+### B. Gán nhãn sẵn tự động (☁, khoảng 15 phút GPU). 🟡 Code xong, chờ Bảo chạy ô 8 trên Colab
+**Đã làm (02/12):**
+- `scripts/prelabel.py`, `configs/data/gate_classes.yaml` (5 lớp chính thức, kèm quy ước box), ô 8 trong notebook, 9 test.
+- Đã chạy thử trên CPU với exp01 + `yolo11s` (8 frame) và chạy e2e mini theo cấu trúc Drive.
+- **Quy ước `bicycle`:** box bao luôn người đạp, đã kiểm tra bằng mắt trên IT. Vì vậy box `bicycle` của COCO (chỉ có chiếc xe) được gộp với box người đạp.
+- Thêm 2 luật so với kế hoạch gốc:
+  - bỏ `motorbike` của exp01 khi thực chất là người đi bộ (trùng box person của COCO mà không có bánh xe bên trong);
+  - thêm `motorbike` mà exp01 bỏ sót, lấy từ `motorcycle` của COCO gộp với người lái.
+- Output: `datasets/gate_frames_v1_prelabeled.zip` (images, labels, data.yaml, manifest, thống kê). Preview nằm riêng ở `exports/prelabel_previews/`, để Roboflow không import nhầm.
+- Kết quả thử với `yolo11s`: khoảng 18–20 box/frame. Lỗi còn lại cần nhóm sửa: box xe máy chỉ bao một phần xe; sót xe khuất sau gốc cây; còn sót `person` là người lái khi xe của người đó không được phát hiện.
+
+**Mô tả gốc:**
 - Viết `scripts/prelabel.py`, ra 5 lớp chính thức:
   - **motorbike** lấy từ `exp01/best.pt` (box đã bao người lái);
   - **person, bicycle, car, large_vehicle (bus/truck)** lấy từ `yolo11x.pt` COCO, conf khoảng 0.35;
@@ -278,6 +349,7 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 ## 8. Hướng dẫn quay video bổ sung (cho nhóm)
 
 - **Đúng vị trí và góc như 4 video cũ**, dùng chân máy, không zoom, không cầm tay.
+- **Siết chặt chân máy và không chạm vào máy trong lúc quay.** v3 và v4 bị trôi khung tới khoảng 180 px (mục 4a). Quay xong, xem nhanh: nhà bảo vệ ở đầu và cuối video phải nằm cùng một chỗ.
 - Quay các khung giờ khoảng 6:30–7:15, 11:15–11:45, 16:30–17:15, thêm một khung thấp điểm. Mỗi đoạn 10–15 phút.
 - **1080p, 30 fps** là đủ.
 - Ghi giờ bắt đầu chính xác, ngày và thời tiết vào `videos/recording_log.csv`. Đặt tên file `gate_YYYYMMDD_HHMM.mp4`.
@@ -287,9 +359,11 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 
 ## 9. Việc còn treo và câu hỏi cần hỏi Bảo ở đầu phiên mới
 
-1. **Bảo có đồng ý gán nhãn khoảng 300 frame cổng trường không** (bước A–C)? Nếu có: ai sửa nhãn, dùng Roboflow hay CVAT?
-2. **Vùng gán nhãn:** gán toàn khung (gồm cả xe ngoài đường phía xa), hay chỉ trong ROI cổng? Đề xuất chỉ gán trong ROI và tô đen phần ngoài ROI: đỡ công gán nhãn, và đúng mục đích là đếm qua cổng.
-3. **Nhóm đã quay thêm video chưa?** Nếu có, file ở đâu và quay giờ nào? Câu trả lời ảnh hưởng tới cách chia train/val/test ở bước D.
+1. ~~Gán nhãn 300 frame?~~ **Đã chốt 02/12:** đồng ý, dùng Roboflow. *Còn hỏi:* ai sửa nhãn?
+2. ~~Vùng gán nhãn?~~ **Đã chốt 02/12:** chỉ trong ROI, tô đen phần ngoài.
+3. ~~Đã quay thêm video chưa?~~ **02/12: sắp quay.** Hỏi lại khi có file.
+6. ~~Bù chuyển động camera?~~ **Đã làm 02/12** bằng ORB + homography (Bảo đồng ý làm ROI cho cả 4 video).
+7. ~~Duyệt ROI?~~ **Bảo đã duyệt 02/12.**
 4. **Thư mục `D:\Drive\DL-traffic`:** Bảo đã đồng ý xóa nhưng chưa xóa được vì Drive for desktop đang sao lưu nó. Bảo cần bỏ sao lưu trong *Drive for desktop → Preferences → My Computer*, sau đó Claude chuyển thư mục vào Recycle Bin. Cũng nên xóa bản sao lưu ở drive.google.com → Computers cho đỡ tốn quota (hiện chiếm khoảng 1,4 GB thừa).
 5. Đã từng hết GPU Colab một lần. Nếu lại hết, hỏi Bảo có muốn chuyển sang Kaggle không.
 

@@ -1,0 +1,10 @@
+# Bộ lớp CHÍNH THỨC (chốt 02/12, PLAN.md mục 2). Nơi duy nhất định nghĩa tên và THỨ TỰ lớp cho
+# frame cổng trường, nhãn tự động, gate_v1 và mọi data.yaml sinh ra sau này.
+# Model chỉ biết chỉ số lớp: lệch thứ tự giữa các tập sẽ làm metric sai hoàn toàn mà không có cảnh báo.
+#
+# Quy ước box (khớp với dataset IT và SoICT):
+#   motorbike : box bao cả xe lẫn người lái/người ngồi sau. Người trên xe KHÔNG gán person.
+#   bicycle   : box bao cả xe lẫn người đạp (IT gán như vậy, đã xem bằng mắt 02/12). Người đạp KHÔNG gán person.
+#   person    : chỉ người đi bộ (kể cả người dắt xe đi bộ thì gán person + xe riêng).
+#   large_vehicle : bus, coach/van 16 chỗ, truck, container.
+names: [person, bicycle, motorbike, car, large_vehicle]
