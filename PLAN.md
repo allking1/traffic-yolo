@@ -1,239 +1,306 @@
-# Kế hoạch dự án: đếm người & phương tiện qua cổng trường (YOLO)
+# PLAN: trạng thái dự án và việc tiếp theo
 
-Lập ngày 02/12/2026. **Hạn nộp 14/12/2026**, còn 13 ngày tính cả hôm nay.
-Tài liệu này bổ sung cho `CLAUDE.md`. Chỗ nào hai file khác nhau thì theo file này, vì nó dựa trên kết quả khảo sát dữ liệu thật.
-
----
-
-## 0. Khảo sát nhanh ngày 02/12 cho thấy gì
-
-### Dataset có sẵn (`data/`, chỉ đọc)
-
-| Dataset | Nguồn | Ảnh | Lớp gốc | Instance (train) | Ghi chú |
-|---|---|---|---|---|---|
-| **Intersection Traffic** | Roboflow v8, CC BY 4.0, camera ngã tư Hà Nội (Cửa Nam, Điện Biên Phủ…) | train 18 777 / valid 787 / test 775 | 0 bicycle, 1 bus, 2 car, 3 motorcycle | motorcycle 300k, car 104k, bus 7k, bicycle 4.2k | Mỗi frame train bị Roboflow augment thành **3 bản** (`.rf.<hash>`), nên chỉ có khoảng 6 300 frame gốc. Tách tập theo frame ngẫu nhiên nên valid/test **bị rò rỉ**, không dùng để đánh giá. |
-| **SoICT-24** | SoICT Hackathon 2024 | `train_20241023`: 6 892 ảnh ngày + 4 629 ảnh đêm. `public test` 2 060 ảnh **không có nhãn** | 8 id: 0–3 (ngày), 4–7 (đêm). **Giả định** 0/4 motorbike, 1/5 car, 2/6 coach, 3/7 container, cần xác minh bằng mắt. | motorbike 81k, car 26k, coach 6.5k, container 14.7k | `train_old_20241016/daytime` và `/train` trùng nhau, đồng thời chứa toàn bộ `train_20241023`, nên **bỏ cả thư mục `train_old`**. Ảnh đêm cũng bị augment x2. |
-
-**Ba vấn đề lớn:**
-1. **Không có lớp `person`** ở cả hai dataset.
-2. **Không có cảnh cổng trường.** Theo tiêu chí của cô, val/test phải là cảnh cổng, nên **bắt buộc tự gán nhãn frame cổng trường**.
-3. Ở cả hai dataset, người đi bộ có trong ảnh nhưng **không được gán nhãn**. Nếu thêm lớp `person` mà dùng nguyên dataset như vậy, model sẽ học rằng người là nền. Mục 2 trình bày cách xử lý.
-
-### Video cổng trường (`video/`): cùng góc quay, cùng cổng
-
-| File | Bắt đầu quay | Dài | Dung lượng |
-|---|---|---|---|
-| video 1.mp4 | 29/09 07:57 | 1:00 | 131 MB |
-| video 2.mp4 | 29/09 12:18 | 1:00 | 132 MB |
-| video 3.MOV | 05/10 14:08 | 3:01 | 272 MB |
-| video 4.MOV | 05/10 14:30 | 3:13 | 290 MB |
-
-Tổng cộng chỉ khoảng 8 phút. **Đã thống nhất là nhóm quay thêm vào giờ cao điểm** (mục 4). Độ phân giải và fps sẽ đo ở bước 1.2, vì dung lượng khoảng 130 MB/phút gợi ý video 4K hoặc 60 fps.
+> **Phiên mới đọc theo thứ tự:** `CLAUDE.md` (bối cảnh, tiêu chí chấm của cô) → **file này** (trạng thái thật, quyết định đã chốt, việc tiếp theo) → `docs/exp01_analysis.md` (kết quả gần nhất).
+> Chỗ nào file này khác `CLAUDE.md` thì theo file này, vì file này dựa trên dữ liệu và kết quả thật.
+> Cập nhật lần cuối: **02/12/2026, khoảng 15:30**. **Hạn nộp: 14/12/2026.**
 
 ---
 
-## 1. Các quyết định đã chốt
+## 1. Trạng thái hiện tại (tóm tắt)
 
-| Vấn đề | Quyết định |
+| Hạng mục | Trạng thái |
 |---|---|
-| Lớp nhãn | `0 person`, `1 bicycle`, `2 motorbike`, `3 car`, `4 large_vehicle` (gộp bus/coach/truck/container, vì xe lớn hiếm ở cổng trường và gộp lại giúp tránh lớp quá ít mẫu). Có thể tách hoặc gộp lại sau khi xem confusion matrix. |
-| Người trên xe máy | **Chọn cách đơn giản nhất.** Giữ quy ước có sẵn của IT và SoICT (đã kiểm tra ngày 02/12): box `motorbike` bao luôn người lái, người lái không gán `person`. Không viết logic tách hoặc gộp riêng, trừ khi nó gây lỗi đếm rõ ràng. |
-| Val / test | Chỉ dùng frame cổng trường do nhóm tự gán, tách theo video hoặc khối thời gian. |
-| Train | Frame cổng trường (phần train) cộng với IT và SoICT đã ánh xạ lại lớp và **bổ sung nhãn person bằng pseudo-label**. |
-| Hạ tầng | Local (Claude Code) ↔ GitHub ↔ Colab, với Drive làm kho chứa (mục 5). |
-| Model | YOLO11s pretrained COCO, `imgsz=640`. So sánh phiên bản: YOLOv8s / YOLO11s / YOLO26s. |
+| Hạ tầng local, GitHub, Colab, Drive | ✅ Đã xong và chạy thật (mục 3) |
+| Khảo sát 2 dataset công khai | ✅ `docs/dataset_public_v0.md` |
+| Dataset thử `public_v0` (4 lớp phương tiện) | ✅ Zip trên Drive |
+| Baseline 0: COCO YOLO11s chưa fine-tune | ✅ Chỉ định tính trên video 3 |
+| **exp01:** fine-tune YOLO11s trên public_v0 | ✅ mAP50 0.871 trên val công khai. Đã chạy trên video 1 và 3, đã phân tích (`docs/exp01_analysis.md`) |
+| Frame cổng trường có nhãn (tập test thật) | ❌ **Chưa có.** Đây là việc ưu tiên số 1 (mục 6, bước A–C) |
+| Lớp `person` | ❌ Chưa có trong model fine-tune |
+| Logic đếm qua vạch | ❌ Chưa viết |
+| Đếm tay ground truth | ❌ Chưa làm |
+| Video quay thêm giờ cao điểm | ❓ Nhóm đã đồng ý quay thêm, chưa rõ đã quay chưa |
+
+**Kết luận từ exp01** (chi tiết ở `docs/exp01_analysis.md`):
+- Fine-tune trên dữ liệu công khai giúp phát hiện **gấp khoảng 2 lần số xe máy** so với COCO trên video cổng, track dài gấp đôi, và box đã bao luôn người lái.
+- Nhưng còn 3 lỗi hệ thống:
+  1. **Người đi bộ bị nhận thành motorbike**, vì bộ lớp không có `person`.
+  2. **Gần như không phát hiện ô tô**: domain gap, vì dữ liệu train nhìn từ trên cao còn cảnh cổng nhìn chéo và ô tô ở xa.
+  3. **Sót nhiều xe khi bị che khuất hoặc trong cụm đông.**
+- mAP val 0.87 **không đại diện cho cảnh cổng**. Vì vậy cần frame cổng có nhãn và cần thêm lớp `person`.
 
 ---
 
-## 2. Trả lời câu hỏi: "Thêm một dataset chỉ có nhãn người, nền không phải cổng trường, có được không?"
+## 2. Quyết định đã chốt
 
-**Được, nhưng chỉ đưa vào tập train, và chỉ khi xử lý vấn đề *nhãn thiếu*.** Không thay được việc gán nhãn frame cổng trường.
-
-- **Rủi ro:** dataset chỉ gán nhãn người thì xe máy và ô tô trong ảnh không có box. YOLO coi mọi vùng không có box là nền, nên những ảnh đó dạy model **bỏ sót xe**. Ở chiều ngược lại, IT/SoICT có người đi bộ không được gán nhãn, nên dạy model **bỏ sót người**. Đây là bài toán *partially annotated datasets*. Điều này khớp với ý đã ghi trong CLAUDE.md: "Đối tượng bị sót nhãn sẽ thành mẫu âm".
-- **Cách xử lý (label completion bằng pseudo-label):** dùng model COCO lớn (`yolo11x.pt`, ngưỡng conf cao khoảng 0.5) để gán bổ sung các lớp còn thiếu:
-  - với IT/SoICT: bổ sung `person`, bỏ những person đè lên xe máy (người lái);
-  - với dataset người: bổ sung các lớp xe.
-  Box giả có thể sai, nhưng **ít hại hơn nhiều so với để trống**.
-- **Vì sao vẫn phải gán nhãn cổng trường:** (a) val/test phải phản ánh đúng cảnh thật, nếu không thì mAP không có ý nghĩa với đề tài; (b) frame cổng trường trong tập train mà thiếu box người cũng dạy model bỏ sót người.
-- **Cách giảm công gán nhãn cổng trường:** COCO đã có sẵn đủ 5 lớp của mình (person, bicycle, motorcycle, car, bus/truck). Vì vậy ta **pre-label** frame cổng bằng `yolo11x` và gộp tự động người lái vào box xe máy. Nhóm chỉ cần **sửa** box chứ không phải vẽ từ đầu, ước tính 30–60 giây mỗi frame.
-- **Đề xuất:** chưa thêm dataset người ngay. Baseline 1 dùng IT + SoICT (đã pseudo-label person) cộng frame cổng. Nếu AP của `person` trên test cổng thấp thì **thêm dataset người, ví dụ CrowdHuman hoặc lớp pedestrian của VisDrone, như một thí nghiệm riêng** (exp03). Như vậy ta có luôn số liệu để trả lời câu hỏi của cô: *"thêm dữ liệu hoặc lớp ảnh hưởng thế nào"*.
-
----
-
-## 3. Lịch làm việc 02/12 → 14/12
-
-✅ = điều kiện để coi là xong. 🎓 = phục vụ trực tiếp một tiêu chí chấm của cô (mục 3 trong CLAUDE.md).
-
-### Giai đoạn A: Hạ tầng và dữ liệu (02–06/12)
-
-**02/12 (T4): Hạ tầng và khảo sát**
-- 1.1 Dựng repo và môi trường (chi tiết ở mục 5): `git init`, cấu trúc thư mục, conda env local, `requirements.txt` ghim version, `.gitignore`.
-- 1.2 Script `scripts/inspect_videos.py`: đo độ phân giải, fps, số frame, và lưu 1 frame mẫu mỗi video.
-- 1.3 Script `scripts/audit_dataset.py`, chạy cho cả IT và SoICT:
-  - kiểm tra tọa độ box hợp lệ, file nhãn rỗng, ảnh thiếu nhãn;
-  - thống kê instance theo lớp và theo kích thước box (nhỏ / vừa / lớn theo chuẩn COCO);
-  - vẽ box lên khoảng 50 ảnh mỗi dataset, để **xác minh nghĩa của id lớp SoICT** và **quy ước box người lái**.
-- ✅ Có `docs/dataset_stats.md` cùng ảnh minh họa. Repo đã push lên GitHub.
-
-**03/12 (T5): Tạo frame cổng trường để gán nhãn**
-- `scripts/extract_frames.py`: lấy mẫu frame từ 4 video, khoảng 1 frame mỗi 2 giây. Ưu tiên frame "quan trọng" theo **mật độ xe** (số box mà COCO detect được) và **độ khác biệt so với frame trước**, để không chọn các frame gần như trùng nhau. Mục tiêu khoảng 300 frame. 🎓 Đây là câu trả lời cho câu hỏi "có chọn khung hình quan trọng không".
-- `scripts/prelabel_coco.py`: dùng `yolo11x` dự đoán, ánh xạ lớp COCO sang 5 lớp của mình, gộp person-trên-xe-máy vào box motorbike, rồi xuất nhãn YOLO.
-- Upload lên Roboflow (bản free) kèm pre-label, chia việc sửa nhãn cho các thành viên theo từng video.
-- **Song song (nhóm):** quay video mới (mục 4).
-- ✅ Frame và pre-label đã có trên Roboflow, đã phân công người sửa.
-
-**04/12 (T6): Dựng phần train từ dữ liệu công khai**
-- `scripts/build_public_subset.py`:
-  - bỏ bản augment trùng của IT (chỉ giữ 1 bản cho mỗi frame gốc);
-  - ánh xạ lớp của IT và SoICT (ngày và đêm) sang 5 lớp;
-  - pseudo-label `person` bằng `yolo11x`;
-  - lấy mẫu con để tập train khoảng 12–15k ảnh (vừa ngân sách T4);
-  - giữ khoảng 5% ảnh nền.
-- 🎓 **Baseline 0:** chạy `yolo11s`, `yolov8s` và `yolo26s` COCO, **chưa fine-tune**, trên phần frame cổng đã sửa xong. Chạy được ngay vì COCO có đủ các lớp tương ứng, và **không tốn quota train**. Kết quả này cũng là phần đầu của mục so sánh kiến trúc.
-- ✅ Có `public_v1` (thư mục và zip) cùng bảng thống kê, và có mAP của baseline 0.
-
-**05–06/12 (T7–CN): Chốt `gate_v1`**
-- Nhóm sửa nhãn xong, rồi export từ Roboflow sang YOLO.
-- `scripts/build_gate_dataset.py`:
-  - tách frame cổng theo video hoặc khối thời gian, khoảng 40% train / 25% val / 35% test, có khoảng đệm 10 giây giữa các khối;
-  - ghép với `public_v1`; frame cổng train được **lặp lại x5** vì chỉ chiếm phần rất nhỏ so với dữ liệu công khai;
-  - sinh `configs/data/gate_v1.yaml` duy nhất, rồi zip và đưa lên Drive.
-- Smoke test trên Colab (3 epoch, 100 ảnh) và đo thời gian một epoch.
-- ✅ Có `gate_v1.zip` trên Drive, smoke test chạy thông, có ước lượng thời gian train.
-
-### Giai đoạn B: Train và đánh giá (07–09/12)
-
-**07/12 (T2): Baseline 1**
-- Colab: chạy `exp01_y11s_640_gatev1` với tham số mặc định và `patience=15`.
-- Local, chạy song song: viết **tracking và logic đếm** (`scripts/count.py`, đặc tả ở mục 4 của CLAUDE.md). Có thể chạy thử bằng model COCO trước khi có model fine-tune.
-- ✅ Có `results.csv` của exp01 trên Drive. `count.py` chạy được trên một đoạn video ngắn.
-
-**08/12 (T3): Error analysis và thí nghiệm 2**
-- 🎓 `scripts/analyze_errors.py`:
-  - AP theo lớp và confusion matrix (gồm cột background);
-  - trích các ca FP/FN, phân nhóm theo nguyên nhân: vật nhỏ ở xa, che khuất, đông, nhầm lớp, người lái, ánh sáng.
-- Exp02: chỉ đổi **một** yếu tố, chọn theo nhóm lỗi lớn nhất. Ví dụ `imgsz=960` nếu lỗi chủ yếu là vật nhỏ, hoặc bổ sung dataset người nếu AP của person thấp.
-- ✅ Có `docs/error_analysis.md` và các dòng exp01, exp02 trong `EXPERIMENTS.md`.
-
-**09/12 (T4): Chạy đếm trên video và kỹ thuật tiền xử lý**
-- Chạy `count.py` bằng model tốt nhất trên toàn bộ video, cả cũ và mới. Xuất video có ID, vạch đếm và số đếm vào/ra theo lớp.
-- 🎓 **Kỹ thuật xử lý ảnh đầu vào, có số liệu chứng minh** (tiêu chí số 2 của cô, nên **nâng lên must-have**). Chọn 1–2 kỹ thuật theo đặc điểm video:
-  - **ROI mask** để bỏ vùng ngoài cổng, giảm FP;
-  - **CLAHE** nếu có video chiều tối hoặc ngược sáng;
-  - **lấy mẫu frame** (stride) để đánh đổi giữa tốc độ và sai số đếm.
-  So sánh mAP và sai số đếm khi bật và tắt từng kỹ thuật.
-- ✅ Có video output và bảng so sánh tiền xử lý.
-
-### Giai đoạn C: Đếm, tinh chỉnh và phân tích (10–11/12)
-
-**10/12 (T5): Ground truth và tinh chỉnh đếm**
-- Đếm tay 3 đoạn khoảng 1–2 phút mỗi đoạn, lấy từ **video thuộc tập test**, theo lớp và chiều. Nên có 2 người đếm cùng một đoạn để kiểm chéo.
-- `scripts/tune_counting.py`: quét lưới `conf` × `iou` (NMS) × `min_track_len` × vị trí vạch, chọn theo **MAE đếm**, không chọn theo mAP.
-- (Tùy quota) Exp03: so sánh YOLOv8s hoặc YOLO26s fine-tune với cùng cấu hình.
-- ✅ Có bảng sai số đếm trước và sau khi tinh chỉnh.
-
-**11/12 (T6): Phân tích giao thông và demo**
-- `scripts/traffic_report.py`:
-  - số đếm theo khung 1 phút / 5 phút và theo phiên (sáng, trưa, chiều, cao điểm);
-  - thành phần phương tiện;
-  - mức mật độ, tức số đối tượng trung bình trong ROI, phân ngưỡng "thoáng / đông / ùn".
-- Xuất biểu đồ và video demo vào `exports/`.
-- ✅ Thư mục `exports/` đủ hình cho báo cáo.
-
-### Giai đoạn D: Báo cáo (12–14/12)
-
-- **12–13/12:** báo cáo và slide.
-  - 🎓 Kiến trúc YOLO, so sánh v8, 11 và 26: backbone/neck/head, anchor-free, NMS-free ở bản 26, cùng số liệu baseline 0 và exp03.
-  - Phân tích dữ liệu, bảng thí nghiệm, error analysis.
-  - Trả lời 4 câu hỏi của cô (mục 6 dưới đây).
-- **14/12:** dự phòng, rà soát, nộp.
-
-**Ngân sách GPU:** exp01, exp02, exp03 và 1 lần dự phòng, tức 4 lần train đầy đủ. Baseline 0 và toàn bộ việc tinh chỉnh đếm chạy ở chế độ inference, gần như không tốn quota.
-
-**Nếu bị trễ, cắt theo thứ tự:** exp03 → CLAHE → dashboard. Không cắt baseline 0, error analysis, tiền xử lý (ROI), sai số đếm.
-
----
-
-## 4. Hướng dẫn quay video bổ sung (nhóm, làm xong trước 06/12)
-
-- **Đặt máy đúng vị trí và góc như 4 video cũ.** Cố định bằng chân máy, không zoom, không cầm tay.
-- Quay các khung giờ khoảng **6:30–7:15**, **11:15–11:45**, **16:30–17:15**, thêm một khung giờ thấp điểm để so sánh. Mỗi đoạn **10–15 phút**.
-- Dùng **1080p, 30 fps** là đủ. 4K chỉ làm nặng file và chậm xử lý.
-- **Ghi lại giờ bắt đầu chính xác**, ngày và thời tiết vào `videos/recording_log.csv`. Đây là nhãn thời gian mà cô yêu cầu.
-- Đặt tên file theo dạng `gate_YYYYMMDD_HHMM.mp4`.
-
----
-
-## 5. Thiết kế hạ tầng Local ↔ GitHub ↔ Colab ↔ Drive
-
-```
- Local D:\traffic-yolo (Claude Code)        GitHub (private repo)        Colab (GPU T4)
- ├─ viết code, kiểm tra dữ liệu (CPU)  ──push──►  code + configs  ──git pull──►  chạy scripts/
- ├─ data/, video/ (gốc, KHÔNG commit)                                      │
- └─ đọc runs/ qua Drive for desktop  ◄──────── sync ──── Google Drive ◄────┘ ghi runs/, exports/
-                                                     DL-traffic/{datasets,videos,runs,exports}
-```
-
-### Cấu trúc repo
-
-```
-traffic-yolo/
-├─ CLAUDE.md, PLAN.md, EXPERIMENTS.md, README.md
-├─ requirements.txt          # ghim version: ultralytics==<x.y.z>, opencv-python, pandas, matplotlib
-├─ environment.yml           # conda env local (Python 3.11, torch CPU)
-├─ configs/
-│  ├─ paths.yaml             # đường dẫn local vs Colab (tự nhận môi trường)
-│  ├─ data/gate_v1.yaml      # data.yaml DUY NHẤT: tên và thứ tự lớp
-│  ├─ classmap/              # it.yaml, soict.yaml, coco.yaml → 5 lớp
-│  ├─ experiments/exp01.yaml # mọi tham số của một lần train
-│  ├─ tracker/bytetrack.yaml
-│  └─ counting/gate.yaml     # tọa độ vạch đếm, ROI, conf, iou, min_track_len
-├─ scripts/                  # toàn bộ logic, chạy được bằng CLI
-├─ src/gatecount/            # code dùng chung: classmap, geometry, voting, io
-├─ notebooks/colab_train.ipynb   # mỏng: setup + gọi script
-├─ docs/                     # dataset_stats.md, error_analysis.md, hình
-└─ tests/                    # test nhỏ cho logic đếm qua vạch (chạy trên CPU)
-```
-
-`.gitignore` gồm `data/`, `video/`, `runs/`, `exports/`, `*.pt`, `*.zip`, `*.mp4`, `*.MOV`, `.ipynb_checkpoints/`.
-
-### Vì sao thiết kế như vậy
-- **Một file config cho mỗi thí nghiệm** (`configs/experiments/expNN.yaml`). Để train lại chỉ cần chạy `python scripts/train.py configs/experiments/exp01.yaml`. Script tự ghi **git commit hash** và bản sao config vào thư mục run, nhờ đó mỗi con số trong báo cáo đều truy ngược được về đúng code đã sinh ra nó.
-- **`configs/paths.yaml` tự nhận môi trường** (kiểm tra có `/content` hay không). Cùng một script chạy được cả ở local lẫn trên Colab, không phải sửa đường dẫn bằng tay.
-- **Notebook mỏng.** Notebook khó diff và dễ xung đột trên git, nên logic nằm trong `scripts/` để Claude Code sửa và kiểm tra được ở local.
-- **Dataset zip có version trên Drive và giải nén vào `/content`.** Đọc hàng chục nghìn file nhỏ trực tiếp từ Drive chậm gấp 10 lần trở lên.
-
-### Notebook Colab: 5 ô
-1. `!nvidia-smi` và mount Drive.
-2. `git clone` lần đầu, các lần sau `git pull`. Nếu repo private thì dùng token GitHub lưu trong **Colab Secrets** (`GH_TOKEN`), bạn tự tạo token.
-3. `pip install -r requirements.txt` (đúng version đã ghim).
-4. Copy `DL-traffic/datasets/gate_v1.zip` vào `/content` rồi unzip.
-5. `!python scripts/train.py configs/experiments/exp01.yaml`, với `project` trỏ vào `DL-traffic/runs` trên Drive. Bị ngắt thì chạy lại với `--resume`.
-
-### Bạn cần làm một lần
-- Cài **Google Drive for desktop**, tạo thư mục `My Drive/DL-traffic/` gồm `datasets/`, `videos/`, `runs/`, `exports/`, rồi báo mình đường dẫn trên máy (ví dụ `G:\My Drive\DL-traffic`).
-- Tạo repo **private** trên GitHub, báo mình URL. Mình sẽ `git init`, commit và push.
-- Tạo tài khoản Roboflow (free) cho nhóm.
-
----
-
-## 6. Câu hỏi của cô: hướng trả lời và nguồn số liệu
-
-| Câu hỏi | Trả lời bằng | Số liệu lấy từ |
+| Vấn đề | Quyết định | Nguồn |
 |---|---|---|
-| Có chọn khung hình "quan trọng" không? | Có, ở hai chỗ. (1) Lúc gán nhãn: chọn frame theo mật độ xe và độ khác biệt giữa các frame. (2) Lúc suy luận: thử các mức frame stride. | Bước 03/12, bảng stride ở 09/12 |
-| Vật lúc đầu nhỏ và mờ, vài frame sau mới rõ? | Tracking giữ ID qua các frame. Bỏ phiếu lớp có trọng số theo conf trên cả track. Chỉ đếm track đủ k frame. Đặt vạch đếm ở vùng vật đã đủ lớn. Thử `imgsz` 960 nếu cần. | Error analysis nhóm "vật nhỏ", tinh chỉnh ở 10/12 |
-| Thiết kế tập nhãn khi phân phối lệch? | Thống kê instance theo lớp. Gộp các lớp hiếm vào `large_vehicle`. Lặp lại frame cổng trường trong tập train. Pseudo-label để bổ sung nhãn thiếu. Val/test chỉ dùng cảnh cổng. | `dataset_stats.md`, confusion matrix |
-| Thêm hoặc xóa một lớp ảnh hưởng thế nào? | Thí nghiệm thêm `person` (và dataset người), so với gộp hoặc tách xe lớn. Lớp thiếu nhãn biến thành mẫu âm. | exp02/exp03, so sánh baseline 0 với exp01 |
+| Hạn nộp | 14/12/2026 | Bảo, 02/12 |
+| Lớp nhãn chính thức | `0 person, 1 bicycle, 2 motorbike, 3 car, 4 large_vehicle`. `large_vehicle` gộp bus, coach/van 16 chỗ, truck và container. Có thể gộp hoặc tách lại theo confusion matrix. | 02/12 |
+| Có đếm người đi bộ | **Có** (lớp `person`) | Bảo, 02/12 |
+| Người lái xe máy | **Chọn cách đơn giản nhất:** box `motorbike` bao luôn người lái, người lái không gán `person` (giống IT và SoICT). Không viết logic tách hoặc gộp riêng, trừ khi gây lỗi đếm rõ ràng. | Bảo, 02/12 |
+| Nơi chạy việc nặng | **Train, chạy video dài và gán nhãn tự động bằng model lớn đều chạy trên Colab.** Máy local chỉ viết code, kiểm tra dữ liệu, chạy thử rất nhỏ. | Bảo, 02/12 |
+| Video quay thêm | Nhóm quay thêm giờ cao điểm, cùng góc máy (hướng dẫn ở mục 8) | Bảo, 02/12 |
+| Gán nhãn frame cổng trường | **Claude đề xuất, Bảo CHƯA xác nhận:** khoảng 300 frame, gán nhãn sẵn tự động rồi nhóm sửa. Bằng chứng từ exp01 ủng hộ việc này. → **Hỏi Bảo đầu phiên** (mục 9). | |
+| Dataset người riêng (CrowdHuman, VisDrone…) | Không làm ngay. Chỉ thêm như một thí nghiệm riêng nếu AP của `person` thấp. Nếu thêm thì phải gán nhãn tự động các lớp còn thiếu, nếu không chúng thành mẫu âm. | 02/12 |
 
 ---
 
-## 7. Rủi ro cần theo dõi
+## 3. Hạ tầng và quy trình (đã chạy thật)
+
+```
+Local D:\traffic-yolo (Claude Code, conda env traffic-yolo)
+   │ git push                         GitHub: https://github.com/allking1/traffic-yolo (public, nhánh main)
+   ▼                                        │ git pull
+Colab (T4) ── notebooks/colab_train.ipynb ◄─┘
+   │ ghi runs/, exports/
+   ▼
+Google Drive "My Drive/DL-traffic"  ⇄  máy local G:\My Drive\DL-traffic (Drive for desktop, ổ G:)
+   datasets/public_v0.zip   videos/video 1..4   runs/<run>/   exports/track/<run>/
+```
+
+**Môi trường local:**
+- Python: `C:\Users\TOAN\miniconda3\envs\traffic-yolo\python.exe` (Python 3.11, torch 2.15 bản CPU, **ultralytics 8.4.220 đã ghim**, OpenCV 5.1).
+- Chạy script luôn thêm `-X utf8` (console Windows không in được tiếng Việt nếu thiếu).
+- Máy: Intel Core Ultra 5 125H, 32 GB RAM, không có GPU NVIDIA.
+
+**Đường dẫn** (`configs/paths.yaml`, tự nhận Colab bằng sự tồn tại của `/content`; ghi đè được bằng biến môi trường `GATECOUNT_<KEY>`):
+
+| Key | Local | Colab |
+|---|---|---|
+| raw_data | `D:/traffic-yolo/data` (chỉ đọc) | – |
+| raw_videos | `D:/traffic-yolo/video` (chỉ đọc) | `/content/drive/MyDrive/DL-traffic/videos` |
+| work | `D:/traffic-yolo/work` (gitignore) | `/content/work` |
+| drive | `G:/My Drive/DL-traffic` | `/content/drive/MyDrive/DL-traffic` |
+
+**Cấu trúc repo:**
+
+| Đường dẫn | Vai trò |
+|---|---|
+| `configs/classmap/vehicles_v0.yaml` | Ánh xạ lớp IT, SoICT, COCO sang 4 lớp thử |
+| `configs/experiments/exp01.yaml` | Mỗi thí nghiệm một file config |
+| `configs/tracker/bytetrack.yaml` | ByteTrack khai báo tường minh (`track_buffer: 60`) |
+| `scripts/build_public_dataset.py` | Ghép IT và SoICT: khử trùng lặp, ánh xạ lớp, chia tập theo nhóm, ghi thẳng ra zip trên Drive |
+| `scripts/train.py` | Train theo config. Có `--smoke` (~100 ảnh, 3 epoch) và `--resume` (tự giải nén lại dataset ở phiên mới; chặn resume run đã xong; chặn train đè run đã có) |
+| `scripts/track_video.py` | Detect + ByteTrack, xuất video kèm CSV (frame, t_sec, track_id, cls, conf, xyxy) |
+| `scripts/compare_tracks.py` | So sánh CSV tracking giữa các model, vẽ box lên cùng một frame |
+| `scripts/viz_labels.py`, `scripts/inspect_videos.py` | Kiểm tra nhãn bằng mắt; lấy thông tin video |
+| `scripts/make_colab_notebook.py` | **Sinh** `notebooks/colab_train.ipynb`. Không sửa notebook bằng tay |
+| `src/gatecount/` | Code dùng chung (`paths.py`, `videoio.py`) |
+| `tests/` | 17 test (cú pháp từng ô notebook, config, hàm tiện ích, thông báo lỗi). Chạy vài giây trên CPU |
+| `docs/` | `dataset_public_v0.md`, `exp01_analysis.md`, `figures/` |
+| `EXPERIMENTS.md` | Mỗi run một dòng |
+
+**Notebook Colab:**
+- Ô 1: GPU và mount Drive, kiểm tra đủ file; dừng hẳn nếu thiếu.
+- Ô 2: `git pull`.
+- Ô 3: `pip install -r requirements.txt`.
+- Ô 4: smoke test.
+- Ô 5: train.
+- Ô 5b: xem tiến độ và kết quả.
+- Ô 6: resume.
+- Ô 7: chạy video bằng model đã train. Ô 7b: chạy video bằng COCO.
+
+Sau mỗi lần mất GPU: chạy lại 1 → 3 rồi ô 6.
+
+**Quy tắc bắt buộc trước khi bảo Bảo chạy gì trên Colab:**
+1. `python -X utf8 scripts/make_colab_notebook.py`
+2. `python -X utf8 -m pytest -q tests`. **Chỉ commit khi test đạt** (dùng `if pytest ...; then git commit ...; fi`).
+3. Với thay đổi lớn ở `train.py` hoặc `track_video.py`: chạy thử end-to-end trên CPU với mini dataset (khoảng 24 ảnh, imgsz 320), trỏ `GATECOUNT_DRIVE` và `GATECOUNT_WORK` vào thư mục tạm.
+4. Hướng dẫn Bảo từng bước, kèm kết quả mong đợi của từng ô.
+
+**Các bẫy đã gặp (đừng lặp lại):**
+- **Không viết code có dấu `\` qua heredoc của bash.** Ký tự `\n` bị biến thành xuống dòng thật, từng gây SyntaxError trong notebook. Dùng công cụ Write.
+- Drive phải nằm trong **My Drive** (ổ `G:`) thì Colab mới thấy. Thư mục `D:\Drive\DL-traffic` là thư mục sao lưu sai chỗ (mục 9).
+- Gọi `ultralytics ... train(resume=True)` trên run **đã xong** sẽ lặng lẽ train coco8 100 epoch. `train.py` đã chặn trường hợp này.
+- Video output dạng mp4v rất nặng (khoảng 800 MB cho 3 phút ở độ rộng 1280). Cần giảm (mục 6, bước G).
+- `pandas.to_markdown` cần `tabulate` (đã có trong requirements).
+- `.idea/` (PyCharm của Bảo) và `datasets/` (thư mục ultralytics tự tạo) đã được thêm vào `.gitignore`.
+
+---
+
+## 4. Dữ liệu
+
+**Dataset gốc** (`D:\traffic-yolo\data`, chỉ đọc). Chi tiết ở `docs/dataset_public_v0.md`.
+- **Intersection Traffic** (Roboflow, camera ngã tư Hà Nội): 4 lớp (bicycle, bus, car, motorcycle). Có 20 339 file nhưng chỉ 7 398 frame gốc; 79% ảnh train là mosaic do Roboflow tạo sẵn.
+- **SoICT-24** (`train_20241023`): 6 892 ảnh ngày và 2 322 ảnh đêm (sau khi khử trùng lặp), 10 camera. Lớp 0–3 là ngày, 4–7 là đêm: motorbike, car, coach/van, truck/container (đã xác minh bằng mắt). Thư mục `train_old` trùng hoàn toàn; `public test` không có nhãn.
+- Box xe máy ở cả hai dataset **đều bao luôn người lái**. **Không có `person`.** SoICT không gán nhãn xe ở xa.
+
+**public_v0** (`G:\My Drive\DL-traffic\datasets\public_v0.zip`, 0.64 GB): 4 lớp `bicycle, motorbike, car, large_vehicle`.
+
+| Tập | Thành phần | Số ảnh |
+|---|---|---|
+| train | IT 113 đoạn video + SoICT 9 camera | 10 685 |
+| val | IT 15 đoạn video + SoICT cam_07 (chỉ ảnh ngày) | 1 326 |
+| test | không có | – |
+
+Instance train: motorbike 130k, car 43k, large_vehicle 10k, bicycle 1.4k.
+
+**Video cổng trường** (`D:\traffic-yolo\video`, đã copy lên Drive `videos/`). Cùng một góc quay và cùng một cổng.
+
+| File | Quay lúc | Dài | Định dạng |
+|---|---|---|---|
+| video 1.mp4 | 29/09 07:57 | 60 s | 1920x1080, 30 fps, h264 |
+| video 2.mp4 | 29/09 12:18 | 61 s | 1920x1080, 30 fps, h264 |
+| video 3.MOV | 05/10 14:08 | 181 s | 1920x1080, 59.96 fps, hevc. **Rất đông** |
+| video 4.MOV | 05/10 14:30 | 194 s | 1920x1080, 59.96 fps, hevc |
+
+Đặc điểm cảnh: nhìn chéo từ trên cao; cụm xe máy dày đặc, che khuất nhiều (cây, mái che bên phải, xe đè nhau); nhiều học sinh đi bộ; phía xa có đường phố với xe chạy ngang (sau này cần ROI); có xe máy đỗ cạnh nhà bảo vệ.
+
+**Output đã có trên Drive:**
+- `runs/exp01_y11s_640_public_v0/` (`best.pt`, `results.csv`, `run_meta.json`, các biểu đồ).
+- `exports/track/exp01_y11s_640_public_v0/` (video 1 và 3: mp4 và CSV).
+- `exports/track/coco_y11s/` (video 3).
+
+---
+
+## 5. Kết quả thí nghiệm đến nay
+
+| Run | Data | mAP50 / mAP50-95 (val công khai) | AP50: bicycle / motorbike / car / large | Trên video cổng |
+|---|---|---|---|---|
+| baseline0 COCO YOLO11s | – | – | – | Video 3: motorbike 8.8 box/frame, 52% track ngắn; người lái bị tách thành `person` riêng |
+| exp01 YOLO11s 640, 40 epoch, 2h02 trên T4 | public_v0 | 0.871 / 0.644 | 0.726 / 0.931 / 0.928 / 0.899 | Motorbike 18.0 box/frame, 37% track ngắn; người đi bộ bị nhận thành motorbike; car chỉ 0.01 box/frame |
+
+---
+
+## 6. Việc tiếp theo (theo thứ tự)
+
+Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ trực tiếp tiêu chí chấm.
+
+### A. Trích frame cổng trường để gán nhãn (🖥, ngày 03/12)
+- Viết `scripts/extract_frames.py`:
+  - Lấy mẫu khoảng 1 frame mỗi 1–2 giây từ cả 4 video (cộng video mới nếu có).
+  - Chọn frame **đa dạng**: ưu tiên frame đông (dùng số box từ CSV tracking đã có) và **loại frame gần trùng** (so độ khác biệt với frame đã chọn).
+  - 🎓 Đây là câu trả lời cho câu hỏi "có chọn khung hình quan trọng không".
+- Tên file chứa nhãn thời gian, ví dụ `v3_f005400_t090.0s.jpg`. Kèm `manifest.csv` (video, frame, giây, giờ quay thực tế).
+- Mục tiêu khoảng 300 frame, dồn nhiều hơn vào video 3 và 4 vì là cảnh đông.
+- Xong khi: có `work/gate_frames/` và zip để upload lên công cụ gán nhãn.
+
+### B. Gán nhãn sẵn tự động (☁, khoảng 15 phút GPU)
+- Viết `scripts/prelabel.py`, ra 5 lớp chính thức:
+  - **motorbike** lấy từ `exp01/best.pt` (box đã bao người lái);
+  - **person, bicycle, car, large_vehicle (bus/truck)** lấy từ `yolo11x.pt` COCO, conf khoảng 0.35;
+  - **bỏ box person nằm phần lớn trong một box motorbike** (đó là người lái), dùng tỉ lệ diện tích giao trên diện tích box person (IoA) ≥ 0.6;
+  - NMS giữa các nguồn để bỏ box trùng.
+- Thêm ô Colab vào `make_colab_notebook.py`. Output: nhãn YOLO dạng txt, zip cùng ảnh lên Drive.
+- Xong khi: có `gate_frames_prelabeled.zip` trên Drive.
+
+### C. Hướng dẫn gán nhãn cho nhóm (🖥 viết, 👥 sửa nhãn, ngày 03–05/12)
+- Viết `docs/labeling_guide.md`:
+  - Định nghĩa 5 lớp, quy ước người lái, xe đỗ vẫn gán nhãn.
+  - Kích thước tối thiểu (ví dụ ≥ 12 px).
+  - Vật bị che hơn 70% thì bỏ qua.
+  - **Quyết định vùng gán nhãn** (chưa chốt, mục 9): gán toàn khung, hay chỉ trong ROI cổng rồi tô đen phần ngoài ROI ở cả lúc train lẫn suy luận.
+- Công cụ đề xuất: Roboflow (bản free, import kèm nhãn YOLO, chia việc cho nhiều người) hoặc CVAT.
+- Mỗi người sửa một video. Thời gian ước tính 30–60 giây mỗi frame.
+- Xong khi: export YOLO về Drive.
+
+### D. Dựng `gate_v1` (🖥 + ☁, ngày 05–06/12)
+- Tạo `configs/classmap/gate_v1.yaml` với 5 lớp (thêm `person` vào đầu; ánh xạ lại IT, SoICT, COCO).
+- Viết `scripts/pseudo_label_person.py` (☁): chạy `yolo11x` COCO trên ảnh public_v0 để **bổ sung box person** (bỏ người lái theo quy tắc IoA ở bước B). Lý do: nếu không bổ sung, người đi bộ trong ảnh công khai sẽ thành mẫu âm cho lớp person.
+- Viết `scripts/build_gate_dataset.py`:
+  - **Chia frame cổng theo video hoặc khối thời gian, không theo frame** (đề xuất, chốt sau khi biết có video mới không):
+    - train: video 1 + video 3 (+ phần lớn video mới);
+    - val: video 2 + 60 giây đầu của video 4;
+    - test: phần còn lại của video 4, cách đoạn val ít nhất 10 giây (+ một đoạn video mới).
+    - Val và test **chỉ chứa cảnh cổng**.
+  - Train = public_v0 (đã thêm person) + frame cổng của tập train **lặp lại 5 lần** (vì frame cổng chỉ chiếm phần rất nhỏ). Thêm khoảng 5% ảnh nền.
+  - Ghi `docs/dataset_gate_v1.md`: thành phần, cách chia, thống kê instance theo lớp.
+- Xong khi: có `gate_v1.zip` trên Drive và tài liệu thống kê.
+
+### E. exp02 và đánh giá trên tập test cổng (☁, ngày 06–07/12)
+- Tạo `configs/experiments/exp02.yaml`: YOLO11s 640 trên gate_v1, tham số giống exp01, `name: exp02_y11s_640_gatev1`.
+- Viết `scripts/eval_gate.py`: chạy val trên **tập test cổng** cho 3 model:
+  - COCO zero-shot (ánh xạ lớp COCO);
+  - exp01 (chỉ tính 4 lớp chung, ghi rõ lớp person không có);
+  - exp02.
+  Xuất bảng AP theo lớp và confusion matrix.
+- 🎓 Đây là bảng định lượng chính cho báo cáo. Nó trả lời: domain gap, tác dụng của fine-tune, ảnh hưởng của việc thêm lớp `person`.
+- Error analysis: trích các ca FP/FN trên tập test, phân theo nhóm lỗi (vật nhỏ ở xa, che khuất, cụm đông, nhầm lớp, người lái, ánh sáng). Ghi vào `docs/error_analysis.md`.
+
+### F. Logic đếm qua vạch (🖥, làm song song từ 03/12, không cần GPU)
+- Viết `src/gatecount/counting.py`:
+  - Điểm neo là **tâm cạnh đáy box**. Đếm khi điểm đó **đổi phía** so với vạch, có phân biệt chiều vào và ra.
+  - **Bỏ phiếu lớp theo cả track**, có trọng số theo conf.
+  - **Chỉ đếm track đã tồn tại ít nhất k frame.**
+  - Mỗi track chỉ đếm một lần cho mỗi chiều.
+- Viết `scripts/count.py`: đọc CSV từ `track_video.py` (không cần chạy lại model) cùng `configs/counting/gate.yaml` (tọa độ vạch theo pixel 1920x1080, ROI dạng đa giác, k, conf tối thiểu). Xuất số đếm vào/ra theo lớp và theo khung thời gian.
+- Thêm tùy chọn vẽ vạch và số đếm lên video. Có thể tích hợp vào `track_video.py` hoặc tách script riêng.
+- Viết unit test cho các trường hợp: đi qua vạch, đứng trên vạch, đi qua rồi quay lại, track ngắn.
+- Chạy thử ngay trên CSV của exp01 và COCO đã có trên Drive.
+- 🎓 Đối chiếu với `ObjectCounter` của ultralytics để kiểm tra chéo.
+
+### G. Giảm dung lượng video output (🖥, nhỏ)
+- `track_video.py`: đổi mặc định `--out-width` thành 960, thêm cờ `--no-video` (chỉ xuất CSV) để dùng khi tinh chỉnh.
+- Chỉ xuất video đầy đủ cho demo.
+
+### H. Tiền xử lý ảnh có số liệu chứng minh (🎓 must-have, ngày 08/12)
+- **ROI mask** để bỏ vùng đường phố phía xa. Có thể thêm **CLAHE** nếu video mới có cảnh thiếu sáng.
+- So sánh khi bật và tắt bằng **sai số đếm** và mAP trên tập test.
+- Thêm thí nghiệm frame stride (1, 2, 4) để đánh đổi tốc độ và sai số đếm.
+
+### I. Đếm tay ground truth và tinh chỉnh (👥 + 🖥, ngày 09/12)
+- 👥 Đếm tay 2–3 đoạn, mỗi đoạn 1–2 phút, lấy từ phần test (video 4, video mới). Đếm theo lớp và theo chiều. Nên có 2 người đếm cùng một đoạn để kiểm chéo.
+- Viết `scripts/tune_counting.py`: quét lưới conf × IoU (NMS) × k × vị trí vạch, chọn theo **MAE đếm**, không chọn theo mAP.
+- Xong khi: có bảng sai số đếm trước và sau khi tinh chỉnh.
+
+### J. exp03: so sánh phiên bản YOLO (☁, ngày 08–10/12, nếu còn quota)
+- Chỉ đổi một yếu tố so với exp02: YOLO26s hoặc YOLOv8s (cùng cỡ s), hoặc `imgsz` 960 nếu lỗi chủ yếu là vật nhỏ.
+- Phương án rẻ hơn cho phần so sánh kiến trúc: chạy zero-shot v8s, 11s và 26s COCO trên tập test cổng (không tốn quota train).
+
+### K. Phân tích giao thông và demo (ngày 10–11/12)
+- Viết `scripts/traffic_report.py`:
+  - số đếm theo khung 1 phút và 5 phút, theo phiên (sáng 7:57, trưa 12:18, chiều 14:08 và 14:30, cùng các video mới);
+  - thành phần phương tiện;
+  - mật độ (số đối tượng trung bình trong ROI), phân mức "thoáng / đông / ùn".
+- Xuất biểu đồ và video demo vào `exports/`.
+
+### L. Báo cáo và slide (ngày 12–13/12), nộp ngày 14/12
+- Kiến trúc YOLO và so sánh các phiên bản; phân tích dữ liệu (`docs/dataset_*.md`); bảng thí nghiệm (`EXPERIMENTS.md`); error analysis; trả lời 4 câu hỏi của cô (mục 7).
+
+**Ngân sách GPU còn lại:** khoảng 2–3 lần train đầy đủ (exp02, exp03, 1 lần dự phòng), mỗi lần khoảng 2 giờ.
+- Nếu hết quota Colab: chuyển sang **Kaggle Notebooks** (30 giờ GPU mỗi tuần; dữ liệu upload thành Kaggle Dataset private). Cần thêm khối `kaggle` vào `paths.yaml` và một notebook riêng. Bảo đã từng hết quota một lần.
+- **Nếu bị trễ, cắt theo thứ tự:** exp03 → CLAHE → dashboard. **Không cắt:** tập test cổng, error analysis, ROI, sai số đếm.
+
+---
+
+## 7. Câu hỏi của cô: hướng trả lời và nguồn số liệu
+
+| Câu hỏi | Trả lời | Số liệu |
+|---|---|---|
+| Có chọn khung hình "quan trọng" không? | Có. Lúc gán nhãn: chọn frame theo mật độ và độ khác biệt (bước A). Lúc suy luận: thử frame stride (bước H). | Manifest frame đã chọn, bảng stride |
+| Vật lúc đầu nhỏ và mờ, vài frame sau mới rõ? | Tracking giữ ID qua các frame; bỏ phiếu lớp có trọng số theo cả track; chỉ đếm track đủ k frame; đặt vạch ở vùng vật đã đủ lớn; thử `imgsz` 960. | Error analysis nhóm "vật nhỏ", bước I |
+| Thiết kế tập nhãn khi phân phối lệch? | Thống kê instance theo lớp (bicycle chỉ chiếm khoảng 1%, AP thấp nhất, 25% nhầm thành xe máy). Gộp xe lớn. Lặp lại frame cổng trong tập train. Gán nhãn tự động để bổ sung nhãn thiếu. Val/test chỉ dùng cảnh cổng. | `docs/dataset_public_v0.md`, `docs/exp01_analysis.md` |
+| Thêm hoặc xóa một lớp ảnh hưởng thế nào? | **Đã có bằng chứng:** exp01 không có `person` nên nhận người đi bộ thành motorbike. exp02 có `person` sẽ cho số liệu so sánh. Lớp thiếu nhãn biến thành mẫu âm. | Hình `docs/figures/exp01_*`, bảng ở bước E |
+
+---
+
+## 8. Hướng dẫn quay video bổ sung (cho nhóm)
+
+- **Đúng vị trí và góc như 4 video cũ**, dùng chân máy, không zoom, không cầm tay.
+- Quay các khung giờ khoảng 6:30–7:15, 11:15–11:45, 16:30–17:15, thêm một khung thấp điểm. Mỗi đoạn 10–15 phút.
+- **1080p, 30 fps** là đủ.
+- Ghi giờ bắt đầu chính xác, ngày và thời tiết vào `videos/recording_log.csv`. Đặt tên file `gate_YYYYMMDD_HHMM.mp4`.
+- Upload lên Drive `My Drive/DL-traffic/videos/`.
+
+---
+
+## 9. Việc còn treo và câu hỏi cần hỏi Bảo ở đầu phiên mới
+
+1. **Bảo có đồng ý gán nhãn khoảng 300 frame cổng trường không** (bước A–C)? Nếu có: ai sửa nhãn, dùng Roboflow hay CVAT?
+2. **Vùng gán nhãn:** gán toàn khung (gồm cả xe ngoài đường phía xa), hay chỉ trong ROI cổng? Đề xuất chỉ gán trong ROI và tô đen phần ngoài ROI: đỡ công gán nhãn, và đúng mục đích là đếm qua cổng.
+3. **Nhóm đã quay thêm video chưa?** Nếu có, file ở đâu và quay giờ nào? Câu trả lời ảnh hưởng tới cách chia train/val/test ở bước D.
+4. **Thư mục `D:\Drive\DL-traffic`:** Bảo đã đồng ý xóa nhưng chưa xóa được vì Drive for desktop đang sao lưu nó. Bảo cần bỏ sao lưu trong *Drive for desktop → Preferences → My Computer*, sau đó Claude chuyển thư mục vào Recycle Bin. Cũng nên xóa bản sao lưu ở drive.google.com → Computers cho đỡ tốn quota (hiện chiếm khoảng 1,4 GB thừa).
+5. Đã từng hết GPU Colab một lần. Nếu lại hết, hỏi Bảo có muốn chuyển sang Kaggle không.
+
+---
+
+## 10. Rủi ro
 
 | Rủi ro | Dấu hiệu | Cách xử lý |
 |---|---|---|
-| Sửa nhãn cổng trường bị trễ | Đến tối 05/12 chưa xong 70% | Giảm còn khoảng 200 frame, ưu tiên phần val/test |
-| Pseudo-label person bị sai nhiều | AP của person trên test cổng thấp hơn baseline 0 | Tăng ngưỡng conf của pseudo-label, hoặc bỏ dữ liệu công khai cho lớp person |
-| Không quay được video mới | Đến 06/12 chưa có file | Phân tích theo phút trên 4 video cũ, nói rõ giới hạn này trong báo cáo |
-| Hết quota Colab | Bị chặn GPU | Train ở `imgsz=640`, giảm epoch, bỏ exp03 |
-| Id lớp SoICT không như giả định | Ảnh vẽ box ở 1.3 không khớp | Sửa `configs/classmap/soict.yaml` trước 04/12 |
+| Sửa nhãn cổng bị trễ | Tối 05/12 chưa xong 70% | Giảm còn khoảng 200 frame, ưu tiên val/test |
+| Gán nhãn tự động `person` sai nhiều | AP person trên test cổng thấp hơn COCO zero-shot | Tăng conf của nhãn tự động, hoặc chỉ học person từ frame cổng |
+| Không có video mới | Đến 06/12 chưa có file | Phân tích theo phút trên 4 video cũ, nói rõ giới hạn trong báo cáo |
+| Hết quota Colab | Không được cấp GPU | Chuyển sang Kaggle; giảm epoch (từ epoch 30 trở đi exp01 gần như không tăng); bỏ exp03 |
+| Hết dung lượng Drive (15 GB) | Video output khoảng 800 MB mỗi file | Bước G; xóa video track không dùng nữa |

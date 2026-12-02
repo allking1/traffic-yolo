@@ -2,6 +2,8 @@
 
 Tài liệu ngữ cảnh cho Claude Code. Tổng hợp từ các buổi thảo luận trước giữa Bảo và Claude, và từ ghi chép các buổi hỏi đáp với giảng viên.
 
+> **Trạng thái hiện tại và việc tiếp theo: đọc [`PLAN.md`](PLAN.md) ngay sau file này.** Các mục "chưa biết" hay "hãy hỏi Bảo" bên dưới (dataset, video, GitHub, hạn nộp) đã có câu trả lời trong PLAN.md. Hạn nộp là 14/12/2026; dataset đã được khảo sát; hạ tầng đã chạy thật. Câu hỏi cần hỏi Bảo ở đầu phiên nằm ở PLAN.md mục 9.
+
 ## 1. Bối cảnh
 
 - **Người làm:** Nguyễn Thành Bảo, sinh viên CNTT, HCMUS (ĐHQG-HCM). Đây là bài tập lớn môn Deep Learning, làm theo nhóm. **Bảo phụ trách toàn bộ phần YOLO, từ dữ liệu đến demo.**
