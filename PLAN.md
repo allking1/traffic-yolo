@@ -17,7 +17,7 @@
 | **exp01:** fine-tune YOLO11s trên public_v0 | ✅ mAP50 0.871 trên val công khai. Đã chạy trên video 1 và 3, đã phân tích (`docs/exp01_analysis.md`) |
 | Frame cổng trường có nhãn (tập test thật) | ❌ **Chưa có.** Đây là việc ưu tiên số 1 (mục 6, bước A–C) |
 | Bước A: trích frame | ✅ 300 frame, ROI bám theo camera. Bảo đã duyệt ROI (02/12). Zip nằm ở Drive `datasets/gate_frames_v1.zip` (102 MB, đã kiểm tra md5) |
-| Bước B: gán nhãn sẵn | 🟡 `scripts/prelabel.py` xong, đã có test. **Chờ Bảo chạy ô 8 trên Colab** |
+| Bước B: gán nhãn sẵn | ✅ Đã chạy trên CPU local (02/12). Drive `datasets/gate_frames_v1_prelabeled.zip`: 300 ảnh, 300 file nhãn, trung bình 23.3 box/frame. Preview ở `exports/prelabel_previews/`. Tiếp theo là bước C (hướng dẫn gán nhãn, upload Roboflow) |
 | **Camera bị trôi** (phát hiện 02/12) | ✅ Đã xử lý bằng ORB + homography (`src/gatecount/stabilize.py`): 498/498 ứng viên khớp được, độ lệch nền giảm khoảng 60% (mục 4a) |
 | Lớp `person` | ❌ Chưa có trong model fine-tune |
 | Logic đếm qua vạch | ❌ Chưa viết |
@@ -236,7 +236,25 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 - Mục tiêu khoảng 300 frame, dồn nhiều hơn vào video 3 và 4 vì là cảnh đông.
 - Xong khi: có `work/gate_frames/` và zip để upload lên công cụ gán nhãn.
 
-### B. Gán nhãn sẵn tự động (☁, khoảng 15 phút GPU). 🟡 Code xong, chờ Bảo chạy ô 8 trên Colab
+### B. Gán nhãn sẵn tự động. ✅ Xong 02/12 (chạy trên CPU local, 8 phút)
+**Kết quả:** 6 990 box: person 3 277, motorbike 3 684, bicycle 28, large_vehicle 1, **car 0**.
+
+| Video | box/frame | person | motorbike |
+|---|---|---|---|
+| v1 | 12.1 | 9.3 | 2.8 |
+| v2 | 36.3 | 25.2 | 10.9 |
+| v3 | 38.5 | 12.6 | 25.7 |
+| v4 | 8.6 | 5.3 | 3.3 |
+
+**Phát hiện cho báo cáo:**
+- **Trong ROI cổng gần như không có ô tô hay xe lớn**: ô tô chỉ chạy ngoài đường phố, vùng đã bị loại khỏi ROI. Tập test cổng vì vậy sẽ **không đo được AP của `car` và `large_vehicle`**.
+- Đây là chất liệu trực tiếp cho câu hỏi của cô về thiết kế tập nhãn khi phân phối bị lệch. Có hai hướng, chốt ở bước D:
+  - giữ 2 lớp này, chỉ học từ dữ liệu công khai, và nói rõ giới hạn trong báo cáo;
+  - hoặc gộp thành một lớp `vehicle_other`.
+- Lỗi điển hình của nhãn tự động, nhóm cần sửa:
+  - box `motorbike` nằm trên người đi bộ, khi IoU với box `person` dưới 0.7 nên luật không bắt được;
+  - người lái còn sót box `person`, chủ yếu ở cụm xe sau gốc cây;
+  - box xe máy chồng lấn nhau hoặc chỉ bao một phần xe.
 **Đã làm (02/12):**
 - `scripts/prelabel.py`, `configs/data/gate_classes.yaml` (5 lớp chính thức, kèm quy ước box), ô 8 trong notebook, 9 test.
 - Đã chạy thử trên CPU với exp01 + `yolo11s` (8 frame) và chạy e2e mini theo cấu trúc Drive.
@@ -246,6 +264,13 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
   - thêm `motorbike` mà exp01 bỏ sót, lấy từ `motorcycle` của COCO gộp với người lái.
 - Output: `datasets/gate_frames_v1_prelabeled.zip` (images, labels, data.yaml, manifest, thống kê). Preview nằm riêng ở `exports/prelabel_previews/`, để Roboflow không import nhầm.
 - Kết quả thử với `yolo11s`: khoảng 18–20 box/frame. Lỗi còn lại cần nhóm sửa: box xe máy chỉ bao một phần xe; sót xe khuất sau gốc cây; còn sót `person` là người lái khi xe của người đó không được phát hiện.
+- **Chạy trên máy local bằng CPU (02/12, Bảo đồng ý),** vì Colab không cấp được T4, kể cả với tài khoản mới. `yolo11x.pt` nằm ở `work/weights/`. Tốc độ khoảng 2.2 s/frame, 300 frame mất khoảng 11 phút. Ô 8 trên Colab giờ tự chọn GPU hoặc CPU.
+- **Phát hiện khi tinh chỉnh (số liệu cho báo cáo, mục "ROI ảnh hưởng tới model thế nào"):**
+  - Ảnh đã tô đen làm **COCO giảm conf ở sát mép ROI**: người đi bộ được 0.42 → 0.34 và 0.32 → 0.23. Lý do: COCO chưa từng thấy vùng đen khi train.
+  - Ngược lại, **exp01 tìm được nhiều xe máy hơn trên ảnh đã tô**: 22 so với 14 ở v3 t=0, imgsz 960.
+  - Vì vậy prelabel chạy exp01 trên ảnh đã tô, COCO trên ảnh gốc (`--raw-dir work/gate_frames/images_raw`); box vẫn lọc theo phần nhìn thấy trong ROI. Ô 8 trên Colab không có ảnh gốc nên kém hơn một chút ở lớp `person`.
+  - `--conf-person 0.25` (các lớp khác 0.35): người đi bộ trong đám đông chỉ được chấm 0.2–0.35.
+  - Luật "motorbike thực chất là người đi bộ" dùng ngưỡng **IoU ≥ 0.7**. Trên 14 ca đã xem bằng mắt: người đi bộ có IoU 0.71–0.85, người lái che mất bánh xe có IoU 0.54–0.69. Ngưỡng 0.5 ban đầu bỏ nhầm cả 8 xe máy thật.
 
 **Mô tả gốc:**
 - Viết `scripts/prelabel.py`, ra 5 lớp chính thức:

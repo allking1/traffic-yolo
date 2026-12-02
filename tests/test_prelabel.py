@@ -47,6 +47,15 @@ def test_merge_rider_removed_and_pedestrian_kept():
     assert st["person_removed_rider"] == 1 and st["moto_added_from_coco"] == 0
 
 
+def test_merge_keeps_motorbike_when_rider_hides_wheels():
+    # người lái phủ phần trên box xe máy (IoU ~0.6), COCO không thấy bánh xe vì bị che -> vẫn giữ motorbike
+    moto = d((100, 80, 170, 200, 0.6))
+    coco = {"person": d((100, 80, 170, 160, 0.7))}
+    out, st = pl.merge(moto, coco)
+    assert out[:, 5].astype(int).tolist() == [pl.CLS["motorbike"]]
+    assert st["moto_dropped_as_pedestrian"] == 0 and st["person_removed_rider"] == 1
+
+
 def test_merge_drops_exp01_motorbike_that_is_pedestrian():
     moto = d((300, 50, 340, 200, 0.5))                       # exp01 nhận nhầm người đi bộ là motorbike
     coco = {"person": d((300, 52, 341, 200, 0.9))}           # COCO thấy người, không có xe
@@ -82,6 +91,12 @@ def test_visible_fraction_and_yolo_lines():
     lines = pl.to_yolo_lines(d((0, 0, 100, 50, 0.9)) + [0, 0, 0, 0, 0, 2], 200, 100)
     assert lines == ["2 0.250000 0.250000 0.500000 0.500000"]
     assert pl.to_yolo_lines(d((10, 10, 11, 50, 0.9)), 200, 100) == []  # box quá hẹp bị bỏ
+
+
+def test_split_coco_person_threshold():
+    cd = np.array([[0, 0, 1, 1, 0.28, 0], [0, 0, 1, 1, 0.28, 2], [0, 0, 1, 1, 0.5, 2]], float)
+    out = pl.split_coco(cd, conf_coco=0.35, conf_person=0.25)
+    assert len(out["person"]) == 1 and len(out["car"]) == 1 and len(out["bus"]) == 0
 
 
 def test_prelabel_missing_inputs(tmp_path):

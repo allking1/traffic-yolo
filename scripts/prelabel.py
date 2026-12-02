@@ -113,7 +113,7 @@ def empty() -> np.ndarray:
 
 # ------------------------------------------------------------------ luật gộp
 
-def merge(moto: np.ndarray, coco: dict[str, np.ndarray], ped_iou: float = 0.5, rider_ioa: float = 0.6,
+def merge(moto: np.ndarray, coco: dict[str, np.ndarray], ped_iou: float = 0.7, rider_ioa: float = 0.6,
           nms_iou: float = 0.7) -> tuple[np.ndarray, Counter]:
     """moto: dets motorbike của exp01 (cột cls bỏ qua). coco: dict tên lớp COCO -> dets.
     Trả về (dets theo 5 lớp chính thức, bộ đếm số lần mỗi luật được áp dụng)."""
@@ -233,6 +233,15 @@ def detect(model, img: np.ndarray, imgsz: int, conf: float, classes: list[int], 
     return np.hstack([b.xyxy.cpu().numpy(), b.conf.cpu().numpy()[:, None], b.cls.cpu().numpy()[:, None]])
 
 
+def split_coco(cd: np.ndarray, conf_coco: float, conf_person: float) -> dict[str, np.ndarray]:
+    """Tách dets COCO theo tên lớp, áp ngưỡng conf riêng cho person và chung cho các lớp còn lại."""
+    out = {}
+    for n, i in COCO.items():
+        thr = conf_person if n == "person" else conf_coco
+        out[n] = cd[(cd[:, 5] == i) & (cd[:, 4] >= thr)]
+    return out
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = get_paths()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -245,7 +254,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--imgsz-coco", type=int, default=1280)
     ap.add_argument("--conf-moto", type=float, default=0.30)
     ap.add_argument("--conf-coco", type=float, default=0.35)
-    ap.add_argument("--ped-iou", type=float, default=0.5)
+    ap.add_argument("--conf-person", type=float, default=0.25,
+                    help="ngưỡng riêng cho person: người đi bộ trong đám đông, sát mép ROI thường chỉ được 0.2-0.35. "
+                         "Với nhãn tự động, xóa box thừa nhanh hơn vẽ box thiếu")
+    ap.add_argument("--raw-dir", type=Path, default=None,
+                    help="thư mục ảnh GỐC chưa tô ROI (work/gate_frames/images_raw). Có thì model COCO chạy trên ảnh gốc: "
+                         "COCO chưa từng thấy vùng đen, ảnh đã tô làm conf người đi bộ sát mép ROI giảm rõ "
+                         "(0.42 -> 0.34, 0.32 -> 0.23). exp01 thì ngược lại, tìm được nhiều xe máy hơn trên ảnh đã tô "
+                         "(22 so với 14 ở v3 t=0), nên exp01 luôn chạy trên ảnh đã tô. "
+                         "Box vẫn được lọc theo phần nhìn thấy trên ảnh đã tô, nhãn đi kèm ảnh đã tô")
+    ap.add_argument("--ped-iou", type=float, default=0.7,
+                    help="bỏ motorbike exp01 nếu trùng box person với IoU >= mức này (và không có bánh xe COCO). "
+                         "Đo 02/12 trên 14 ca: người đi bộ bị nhận nhầm có IoU 0.71-0.85 (box gần trùng khít), "
+                         "người lái che mất bánh xe có IoU 0.54-0.69 (box người chỉ phủ phần trên). "
+                         "0.7 bỏ đúng 5/6 người đi bộ, bỏ nhầm 1/8 xe máy; 0.5 bỏ nhầm 8/8")
     ap.add_argument("--rider-ioa", type=float, default=0.6)
     ap.add_argument("--nms-iou", type=float, default=0.7)
     ap.add_argument("--min-visible", type=float, default=0.33)
@@ -294,13 +316,20 @@ def main(argv: list[str] | None = None) -> None:
         prev_dir.mkdir()
         prev_every = max(1, len(imgs) // max(1, args.previews)) if args.previews else 0
 
-        rows, total, t0 = [], Counter(), time.time()
+        rows, total, t0, n_raw = [], Counter(), time.time(), 0
         for k, f in enumerate(imgs):
-            img = cv2.imread(str(f))
+            img = cv2.imread(str(f))  # ảnh đã tô: dùng để lọc box theo ROI và đi kèm nhãn
             h, w = img.shape[:2]
+            coco_img = img
+            if args.raw_dir is not None and (args.raw_dir / f.name).is_file():
+                raw = cv2.imread(str(args.raw_dir / f.name))
+                if raw is not None and raw.shape == img.shape:
+                    coco_img, n_raw = raw, n_raw + 1
+            # exp01 chạy trên ảnh ĐÃ TÔ, COCO chạy trên ảnh GỐC (nếu có): đo thử 02/12, mỗi model tốt hơn ở loại ảnh đó
             moto = detect(moto_model, img, args.imgsz_moto, args.conf_moto, [moto_names["motorbike"]], args.device)
-            cd = detect(coco_model, img, args.imgsz_coco, args.conf_coco, list(COCO.values()), args.device)
-            coco = {n: cd[cd[:, 5] == i] for n, i in COCO.items()}
+            cd = detect(coco_model, coco_img, args.imgsz_coco, min(args.conf_coco, args.conf_person),
+                        list(COCO.values()), args.device)
+            coco = split_coco(cd, args.conf_coco, args.conf_person)
             dets, st = merge(moto, coco, args.ped_iou, args.rider_ioa, args.nms_iou)
             vis = np.array([visible_fraction(img, d) for d in dets]) if len(dets) else np.zeros(0)
             st["removed_outside_roi"] = int((vis < args.min_visible).sum())
@@ -327,7 +356,7 @@ def main(argv: list[str] | None = None) -> None:
         if (src / "manifest.csv").is_file():
             shutil.copy2(src / "manifest.csv", out / "manifest.csv")
         params = {k: str(v) for k, v in vars(args).items()}
-        summary = {"params": params, "frames": len(rows), "totals": dict(total),
+        summary = {"params": params, "frames": len(rows), "detected_on_raw": n_raw, "totals": dict(total),
                    "boxes_per_frame": round(sum(r["n_boxes"] for r in rows) / max(1, len(rows)), 2)}
         (out / "prelabel_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -344,7 +373,8 @@ def main(argv: list[str] | None = None) -> None:
             for p in prev_dir.iterdir():
                 shutil.copy2(p, args.previews_dir / p.name)
 
-    print(f"[xong] {len(rows)} frame, trung bình {summary['boxes_per_frame']} box/frame -> {args.out_zip}")
+    print(f"[xong] {len(rows)} frame ({n_raw} frame chạy model trên ảnh gốc), "
+          f"trung bình {summary['boxes_per_frame']} box/frame -> {args.out_zip}")
     print("  số box:", {n: total.get(f"n_{n}", 0) for n in NAMES})
     print("  luật đã áp dụng:", {k: v for k, v in total.items() if not k.startswith("n_")})
 
