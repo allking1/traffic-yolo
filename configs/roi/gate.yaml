@@ -1,0 +1,36 @@
+# ROI cổng trường: vùng ảnh mà ta gán nhãn, train và đếm. Phần ngoài ROI bị tô đen ở cả lúc
+# gán nhãn, train lẫn suy luận (quyết định của Bảo ngày 02/12).
+#
+# Vì sao cần ROI:
+#   - Bỏ đường phố phía ngoài cổng: xe chạy ngang ở đó không đi qua cổng, chỉ gây đếm nhầm và tốn công gán nhãn.
+#   - Bỏ khu mái che bên phải (làn barrier và xe đỗ): bị mái che khuất gần hết, xe ở đó đã đi qua cổng rồi.
+#   - Bỏ bãi xe phía trên bên trái (sau nhà bảo vệ): chỉ có xe đỗ, không đi qua cổng.
+#   Giữ lại: lối cổng chính giữa 2 trụ (thêm một dải nhỏ phía ngoài để track kịp ổn định trước khi
+#   qua vạch), cổng nhỏ cho người đi bộ bên phải trụ phải, và sân trước cổng.
+#
+# Tọa độ đa giác tính theo pixel của frame gốc 1920x1080, theo thứ tự đi vòng quanh vùng.
+# Nếu frame có độ phân giải khác, roi.py tự co giãn theo tỉ lệ.
+#
+# 3 buổi quay có khung hình lệch nhau (máy đặt lại mỗi lần), nên mỗi buổi một đa giác ("setup").
+# Video nào dùng setup nào: khai báo ở configs/videos.yaml (trường roi_setup).
+# Video mới quay thêm: thêm một setup mới ở đây nếu máy đặt khác lần trước.
+#
+# Cạnh trên của ROI ở lối cổng nằm ở mép vỉa hè sát đường phố, cách ngưỡng cổng khoảng 40–50 px.
+
+frame_size: [1920, 1080]
+
+# reference: frame tham chiếu mà đa giác được vẽ trên đó. Camera bị trôi trong lúc quay (PLAN.md mục 4a),
+# nên với mỗi frame, src/gatecount/stabilize.py tìm phép biến đổi về frame tham chiếu rồi dời ROI theo.
+setups:
+  A_0929_morning:   # video 1 (29/09 07:57)
+    reference: {image: ref/A_0929_morning.jpg, source: "video 1.mp4 @ 30 s"}
+    polygon: [[0, 300], [290, 290], [715, 280], [770, 240], [1165, 340], [1240, 300], [1300, 320],
+              [1295, 600], [1060, 700], [780, 850], [780, 1080], [0, 1080]]
+  B_0929_noon:      # video 2 (29/09 12:18)
+    reference: {image: ref/B_0929_noon.jpg, source: "video 2.mp4 @ 30 s"}
+    polygon: [[0, 330], [345, 300], [770, 345], [815, 305], [1205, 415], [1285, 390], [1330, 390],
+              [1330, 640], [1090, 720], [820, 900], [800, 1080], [0, 1080]]
+  C_1005_afternoon: # video 3, video 4 (05/10 14:08 và 14:30), cùng một lần đặt máy
+    reference: {image: ref/C_1005_afternoon.jpg, source: "video 3.MOV @ 90 s"}
+    polygon: [[0, 390], [200, 400], [690, 375], [745, 335], [1170, 435], [1255, 400], [1310, 405],
+              [1320, 700], [1060, 800], [730, 1080], [0, 1080]]

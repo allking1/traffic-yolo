@@ -1,0 +1,15 @@
+# Danh sách video cổng trường: nơi DUY NHẤT khai báo thông tin từng video.
+#   id          : mã ngắn, dùng trong tên frame (v3_f005400_t090.0s.jpg) và tên file output
+#   recorded_at : giờ quay (giờ Việt Nam, UTC+7), để quy đổi giây trong video ra giờ thực tế.
+#                 Lấy từ metadata của file (atom mvhd, lưu theo UTC). Điện thoại có thể ghi lúc bắt đầu
+#                 hoặc lúc kết thúc quay, nên sai số tối đa bằng độ dài video (vài phút): đủ cho phân tích theo khung giờ.
+#   roi_setup   : tên đa giác ROI trong configs/roi/gate.yaml (mỗi lần đặt máy một setup)
+#
+# Video mới quay thêm: thêm một mục ở đây (tên file theo dạng gate_YYYYMMDD_HHMM.mp4), và một setup ROI nếu
+# máy đặt khác lần trước.
+
+videos:
+  "video 1.mp4": {id: v1, recorded_at: "2026-09-29 07:57:37", roi_setup: A_0929_morning}
+  "video 2.mp4": {id: v2, recorded_at: "2026-09-29 12:18:48", roi_setup: B_0929_noon}
+  "video 3.MOV": {id: v3, recorded_at: "2026-10-05 14:08:19", roi_setup: C_1005_afternoon}
+  "video 4.MOV": {id: v4, recorded_at: "2026-10-05 14:30:38", roi_setup: C_1005_afternoon}
