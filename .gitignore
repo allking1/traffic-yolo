@@ -24,3 +24,7 @@ __pycache__/
 # Local
 .claude/settings.local.json
 .env
+
+# IDE
+.idea/
+.vscode/
