@@ -79,3 +79,36 @@ def test_train_missing_dataset(monkeypatch, tmp_path):
         train.main([str(REPO / "configs/experiments/exp01.yaml")])
     with pytest.raises(SystemExit, match="để resume"):
         train.main([str(REPO / "configs/experiments/exp01.yaml"), "--resume"])
+
+
+def test_existing_run_guard_and_resume_needs_dataset(monkeypatch, tmp_path):
+    """Run đã có last.pt: train thường bị chặn (kèm tiến độ); resume phải chuẩn bị dataset trước."""
+    monkeypatch.setenv("GATECOUNT_DRIVE", str(tmp_path))
+    monkeypatch.setenv("GATECOUNT_WORK", str(tmp_path / "work"))
+    cfg = REPO / "configs/experiments/exp01.yaml"
+    name = yaml.safe_load(cfg.read_text(encoding="utf-8"))["name"]
+    run = tmp_path / "runs" / name
+    (run / "weights").mkdir(parents=True)
+    (run / "weights" / "last.pt").write_bytes(b"x")
+    (run / "args.yaml").write_text("epochs: 40\n")
+    (run / "results.csv").write_text("epoch,time\n1,190\n")
+    with pytest.raises(SystemExit, match=r"đã train 1/40 epoch"):
+        train.main([str(cfg)])
+    with pytest.raises(SystemExit, match="Không thấy dataset"):
+        train.main([str(cfg), "--resume"])
+
+
+def test_resume_on_finished_run_does_not_train(monkeypatch, tmp_path):
+    """Checkpoint đã strip (epoch=-1, không optimizer) -> báo xong, KHÔNG để ultralytics train coco8."""
+    import shutil
+    pt = REPO / "work" / "weights" / "yolo11s.pt"  # checkpoint phát hành sẵn cũng ở dạng đã strip
+    if not pt.is_file():
+        pytest.skip("chưa có work/weights/yolo11s.pt")
+    monkeypatch.setenv("GATECOUNT_DRIVE", str(tmp_path))
+    monkeypatch.setenv("GATECOUNT_WORK", str(tmp_path / "work"))
+    cfg = REPO / "configs/experiments/exp01.yaml"
+    name = yaml.safe_load(cfg.read_text(encoding="utf-8"))["name"]
+    (tmp_path / "runs" / name / "weights").mkdir(parents=True)
+    shutil.copy(pt, tmp_path / "runs" / name / "weights" / "last.pt")
+    with pytest.raises(SystemExit, match="đã train XONG"):
+        train.main([str(cfg), "--resume"])

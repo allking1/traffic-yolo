@@ -76,10 +76,7 @@ def git_commit(repo: Path) -> str:
 
 def best_metrics(results_csv: Path) -> dict:
     """Dòng có mAP50-95 cao nhất trong results.csv của ultralytics."""
-    if not results_csv.is_file():
-        return {}
-    with open(results_csv, encoding="utf-8") as f:
-        rows = [{k.strip(): v.strip() for k, v in r.items()} for r in csv.DictReader(f)]
+    rows = read_results(results_csv.parent)
     key = "metrics/mAP50-95(B)"
     rows = [r for r in rows if r.get(key)]
     if not rows:
@@ -110,13 +107,28 @@ def main(argv: list[str] | None = None) -> None:
     if args.resume:
         if not last.is_file():
             raise SystemExit(f"[LỖI] Không có {last} để resume. Chạy train bình thường (không --resume).")
-        print(f"Resume từ {last}")
-        YOLO(str(last)).train(resume=True)
+        model = YOLO(str(last))
+        ck = model.ckpt or {}
+        if ck.get("epoch", -1) < 0 or ck.get("optimizer") is None:
+            # Run đã kết thúc (đủ epoch hoặc dừng sớm): ultralytics đã xóa optimizer khỏi last.pt.
+            # Nếu vẫn gọi resume, ultralytics KHÔNG báo lỗi mà lặng lẽ train mới trên dataset mặc định (coco8).
+            done, total = progress(run_dir)
+            raise SystemExit(f"[OK] Run {run_dir.name} đã train XONG ({done}/{total} epoch, có thể dừng sớm nhờ patience).\n"
+                             "  -> Không cần resume. Xem kết quả ở ô 5b, chạy video ở ô 7.")
+        # Phiên Colab mới thì /content/work trống: giải nén lại dataset vào đúng chỗ cũ,
+        # vì checkpoint lưu đường dẫn data tuyệt đối (/content/work/datasets/<data>/data_abs.yaml).
+        prepare_dataset(exp["data"], p["drive"], p["work"])
+        done, total = progress(run_dir)
+        print(f"Resume từ {last} (đã xong {done}/{total} epoch)")
+        t0 = time.time()
+        model.train(resume=True)
+        write_meta(model, exp, args, p["repo"], time.time() - t0, resumed=True)
         return
 
     if last.is_file() and not args.smoke:
-        raise SystemExit(f"[LỖI] Run {run_dir} đã có trọng số.\n"
-                         "  -> Nếu bị ngắt giữa chừng: thêm --resume.\n"
+        done, total = progress(run_dir)
+        raise SystemExit(f"[LỖI] Run {run_dir.name} đã tồn tại, đã train {done}/{total} epoch.\n"
+                         "  -> Nếu bị ngắt giữa chừng: chạy ô 6 (--resume) để train tiếp, KHÔNG mất phần đã train.\n"
                          "  -> Nếu muốn train lại từ đầu: đổi `name` trong config (mỗi thí nghiệm một tên).")
 
     data_yaml = prepare_dataset(exp["data"], p["drive"], p["work"])
@@ -129,16 +141,41 @@ def main(argv: list[str] | None = None) -> None:
     t0 = time.time()
     # exist_ok=True: ghi vào đúng runs/<name> (không tự tạo <name>2, <name>3 làm lệch đường dẫn ở bước sau).
     model.train(data=str(data_yaml), project=str(project), name=name, exist_ok=True, **train_kw)
-    dt = time.time() - t0
+    write_meta(model, exp, args, p["repo"], time.time() - t0, resumed=False)
 
+
+def read_results(run_dir: Path) -> list[dict]:
+    f = run_dir / "results.csv"
+    if not f.is_file():
+        return []
+    with open(f, encoding="utf-8") as fh:
+        return [{k.strip(): v.strip() for k, v in r.items()} for r in csv.DictReader(fh)]
+
+
+def progress(run_dir: Path) -> tuple[int, str]:
+    """(số epoch đã xong, tổng số epoch dự kiến) đọc từ results.csv và args.yaml của run."""
+    rows = read_results(run_dir)
+    done = int(float(rows[-1]["epoch"])) if rows else 0
+    total = "?"
+    args_f = run_dir / "args.yaml"
+    if args_f.is_file():
+        total = str(yaml.safe_load(args_f.read_text(encoding="utf-8")).get("epochs", "?"))
+    return done, total
+
+
+def write_meta(model, exp: dict, args: argparse.Namespace, repo: Path, dt: float, resumed: bool) -> None:
     save_dir = Path(model.trainer.save_dir)
-    epochs_run = model.trainer.epoch + 1
+    rows = read_results(save_dir)
+    epochs_run = int(float(rows[-1]["epoch"])) if rows else model.trainer.epoch + 1
+    # Cột `time` của results.csv là thời gian cộng dồn (gồm cả các lần resume) -> tổng thời gian thật.
+    total_s = float(rows[-1]["time"]) if rows and rows[-1].get("time") else dt
     meta = dict(config=exp, config_file=str(args.config).replace("\\", "/"), smoke=args.smoke,
-                git_commit=git_commit(p["repo"]), train_seconds=round(dt), epochs_run=epochs_run,
-                seconds_per_epoch=round(dt / epochs_run, 1), best=best_metrics(save_dir / "results.csv"))
+                resumed=resumed, git_commit=git_commit(repo), train_seconds=round(total_s),
+                epochs_run=epochs_run, seconds_per_epoch=round(total_s / max(1, epochs_run), 1),
+                best=best_metrics(save_dir / "results.csv"))
     (save_dir / "run_meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\nXong: {save_dir}")
-    print(f"  {epochs_run} epoch, {dt / 60:.1f} phút, ~{meta['seconds_per_epoch']} s/epoch")
+    print(f"  {epochs_run} epoch, {total_s / 60:.1f} phút, ~{meta['seconds_per_epoch']} s/epoch")
     print(f"  best: {meta['best']}")
 
 

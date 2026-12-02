@@ -28,3 +28,6 @@ __pycache__/
 # IDE
 .idea/
 .vscode/
+
+# Thu m?c m?c d?nh ultralytics t? t?o khi ch?y ngoài c?u hình
+datasets/

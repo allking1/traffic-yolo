@@ -89,27 +89,42 @@ Dòng cuối in `~X s/epoch`: thời gian này là của 100 ảnh, train đầy
     ("md", f"""
 ## 5. Train đầy đủ
 Kết quả ghi vào `My Drive/DL-traffic/runs/{RUN}/`. **Để tab Colab mở** đến khi xong (Colab Free ngắt nếu tab đóng lâu).
-Nếu bị ngắt: chạy lại bước 1 → 3 rồi bước 6.
+- Mỗi epoch ~3 phút trên T4; 40 epoch ~2 giờ (có thể dừng sớm nhờ `patience`).
+- Nếu bị ngắt (mất GPU, đóng tab): mở lại, chạy bước 1 → 3 rồi **bước 6 (resume)**. Phần đã train không mất.
+- Nếu ô này báo `đã tồn tại, đã train X/40 epoch`: nghĩa là run đã bắt đầu trước đó → chạy **bước 6**.
 """),
     ("code", f"""
 %cd /content/traffic-yolo
 !python scripts/train.py {CFG}
 """),
-    ("md", "### 5b. Xem nhanh kết quả train"),
+    ("md", "### 5b. Xem tiến độ / kết quả train\nChạy được bất cứ lúc nào (kể cả khi train chưa xong, hoặc từ một tab khác)."),
     ("code", f"""
+import csv
 from pathlib import Path
 from IPython.display import Image, display
 run = Path('{DRIVE}/runs/{RUN}')
+res = run / 'results.csv'
+if res.is_file():
+    rows = list(csv.DictReader(open(res)))
+    rows = [{{k.strip(): v.strip() for k, v in r.items()}} for r in rows]
+    print('Đã xong', len(rows), 'epoch')
+    for r in rows[-5:]:
+        print('  epoch', r['epoch'], ' mAP50 =', r['metrics/mAP50(B)'], ' mAP50-95 =', r['metrics/mAP50-95(B)'])
+else:
+    print('Chưa có', res, '- run chưa bắt đầu.')
 for name in ['results.png', 'confusion_matrix_normalized.png', 'run_meta.json']:
     f = run / name
     if not f.is_file():
-        print('Chưa có', f)
+        print('Chưa có', f.name, '(sinh ra khi train xong)')
     elif f.suffix == '.png':
         display(Image(filename=str(f), width=900))
     else:
         print(f.read_text())
 """),
-    ("md", "## 6. Resume: chỉ chạy khi bước 5 bị ngắt giữa chừng"),
+    ("md", """
+## 6. Resume: train tiếp run bị ngắt giữa chừng
+Dùng sau khi chạy lại bước 1 → 3. Script tự giải nén lại dataset (phiên mới thì `/content/work` trống) rồi train tiếp từ `last.pt`.
+"""),
     ("code", f"""
 %cd /content/traffic-yolo
 !python scripts/train.py {CFG} --resume
