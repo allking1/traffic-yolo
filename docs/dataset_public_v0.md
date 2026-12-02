@@ -49,5 +49,8 @@ Phân bố lệch mạnh về xe máy. Lớp `bicycle` rất hiếm, trong khi c
 - **Domain gap:** cả hai dataset đều là camera giao thông nhìn xa và cao. Video cổng trường gần hơn, nhìn chéo, và đông người đi bộ.
 - **Tập val không phải cảnh cổng trường.** Tập val chỉ dùng để theo dõi quá trình train và dừng sớm, không dùng để kết luận về chất lượng trên cảnh cổng.
 - **Val không có ảnh đêm**, vì camera được giữ lại (`cam_07`) là camera ban ngày.
+- **IT được chia theo đoạn video, không theo nút giao.** Nhóm được suy ra từ tên file bằng cách bỏ số thứ tự frame ở cuối. Ví dụ `Dai-Co-Viet-Giai-Phong_7h30-1-9-22_0017` thuộc nhóm `Dai-Co-Viet-Giai-Phong_7h30-1-9-22`. Hệ quả là cùng một nút giao nhưng quay ở ngày hoặc giờ khác có thể nằm ở cả train lẫn val. Vì vậy val của IT đo khả năng tổng quát qua thời gian, chưa đo được khả năng tổng quát sang địa điểm mới, nên mAP val có phần lạc quan. Một số đoạn video còn không có tên địa điểm (ví dụ `12h_10_9_22`), nên không thể chia theo nút giao cho những đoạn này.
+- **Ảnh mosaic của IT có thể chứa ô lấy từ frame thuộc nhóm val**, vì Roboflow ghép các ô một cách ngẫu nhiên. Đây là nguồn rò rỉ còn sót lại mà không loại bỏ được.
+- **public_v0 chỉ có train và val, không có test.** Tập test của dự án sẽ là frame cổng trường.
 - **SoICT có nhãn thiếu.** Xe ở xa không được gán nhãn. Có ít nhất một ảnh đêm sót nhãn xe tải lớn ở tiền cảnh. Nhãn thiếu biến thành mẫu âm và dạy model bỏ sót.
 - **Quy ước người lái:** box xe máy ở cả hai dataset đều bao luôn người lái. Nhóm giữ nguyên quy ước này vì đây là cách đơn giản nhất.
