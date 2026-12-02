@@ -3,7 +3,8 @@ local:
   raw_data: D:/traffic-yolo/data         # dataset gốc — CHỈ ĐỌC
   raw_videos: D:/traffic-yolo/video      # video gốc — CHỈ ĐỌC
   work: D:/traffic-yolo/work             # dataset đã build, file tạm (gitignore)
-  drive: D:/Drive/DL-traffic             # Google Drive for desktop (đồng bộ)
+  drive: G:/My Drive/DL-traffic          # Google Drive for desktop (ổ G:). PHẢI nằm trong "My Drive"
+                                         # thì Colab mới thấy ở /content/drive/MyDrive/DL-traffic
 colab:
   raw_data: null
   raw_videos: /content/drive/MyDrive/DL-traffic/videos

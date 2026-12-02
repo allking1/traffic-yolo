@@ -37,7 +37,7 @@ Tổng cộng chỉ khoảng 8 phút. **Đã thống nhất là nhóm quay thêm
 | Vấn đề | Quyết định |
 |---|---|
 | Lớp nhãn | `0 person`, `1 bicycle`, `2 motorbike`, `3 car`, `4 large_vehicle` (gộp bus/coach/truck/container, vì xe lớn hiếm ở cổng trường và gộp lại giúp tránh lớp quá ít mẫu). Có thể tách hoặc gộp lại sau khi xem confusion matrix. |
-| Người trên xe máy | Không gán `person`. Box `motorbike` bao luôn người lái. Phải kiểm tra xem IT/SoICT có theo quy ước này không (bước 1.3). |
+| Người trên xe máy | **Chọn cách đơn giản nhất.** Giữ quy ước có sẵn của IT và SoICT (đã kiểm tra ngày 02/12): box `motorbike` bao luôn người lái, người lái không gán `person`. Không viết logic tách hoặc gộp riêng, trừ khi nó gây lỗi đếm rõ ràng. |
 | Val / test | Chỉ dùng frame cổng trường do nhóm tự gán, tách theo video hoặc khối thời gian. |
 | Train | Frame cổng trường (phần train) cộng với IT và SoICT đã ánh xạ lại lớp và **bổ sung nhãn person bằng pseudo-label**. |
 | Hạ tầng | Local (Claude Code) ↔ GitHub ↔ Colab, với Drive làm kho chứa (mục 5). |

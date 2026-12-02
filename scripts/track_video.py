@@ -40,11 +40,21 @@ def main() -> None:
     ap.add_argument("--out-width", type=int, default=1280, help="chiều rộng video output")
     ap.add_argument("--device", default=None)
     args = ap.parse_args()
+    # Kiểm tra đầu vào trước, để lỗi thiếu file báo rõ ràng thay vì traceback khó hiểu.
+    if not args.video.is_file():
+        raise SystemExit(f"[LỖI] Không thấy video: {args.video}\n"
+                         "  -> Kiểm tra video đã nằm trong My Drive/DL-traffic/videos và Drive đã upload xong.")
+    w_path = Path(args.weights)
+    if (w_path.suffix == ".pt" and len(w_path.parts) > 1) and not w_path.is_file():
+        raise SystemExit(f"[LỖI] Không thấy trọng số: {w_path}\n"
+                         "  -> Đã train xong chưa? best.pt nằm ở runs/<tên run>/weights/.")
+    cap = cv2.VideoCapture(str(args.video))
+    if not cap.isOpened() or int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) == 0:
+        raise SystemExit(f"[LỖI] OpenCV không đọc được video (codec?): {args.video}")
     args.out.mkdir(parents=True, exist_ok=True)
 
     model = YOLO(args.weights)
     names = model.names
-    cap = cv2.VideoCapture(str(args.video))
     fps = cap.get(cv2.CAP_PROP_FPS)
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     f0 = int(args.start * fps)
