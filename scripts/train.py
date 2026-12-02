@@ -107,7 +107,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.resume:
         if not last.is_file():
             raise SystemExit(f"[LỖI] Không có {last} để resume. Chạy train bình thường (không --resume).")
-        model = YOLO(str(last))
+        try:
+            model = YOLO(str(last))
+        except Exception as e:  # noqa: BLE001
+            raise SystemExit(f"[LỖI] {last} bị hỏng, không đọc được ({type(e).__name__}).\n"
+                             "  -> Có thể do bị ngắt đúng lúc đang ghi file. Đổi `name` trong config và train lại.") from e
         ck = model.ckpt or {}
         if ck.get("epoch", -1) < 0 or ck.get("optimizer") is None:
             # Run đã kết thúc (đủ epoch hoặc dừng sớm): ultralytics đã xóa optimizer khỏi last.pt.

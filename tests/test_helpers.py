@@ -81,8 +81,9 @@ def test_train_missing_dataset(monkeypatch, tmp_path):
         train.main([str(REPO / "configs/experiments/exp01.yaml"), "--resume"])
 
 
-def test_existing_run_guard_and_resume_needs_dataset(monkeypatch, tmp_path):
-    """Run đã có last.pt: train thường bị chặn (kèm tiến độ); resume phải chuẩn bị dataset trước."""
+def test_existing_run_guard_and_corrupt_last(monkeypatch, tmp_path):
+    """Run đã có last.pt: train thường bị chặn (kèm tiến độ); last.pt hỏng thì resume báo rõ.
+    (Resume phải giải nén lại dataset ở phiên mới: đã kiểm bằng giả lập end-to-end, xem commit.)"""
     monkeypatch.setenv("GATECOUNT_DRIVE", str(tmp_path))
     monkeypatch.setenv("GATECOUNT_WORK", str(tmp_path / "work"))
     cfg = REPO / "configs/experiments/exp01.yaml"
@@ -94,7 +95,7 @@ def test_existing_run_guard_and_resume_needs_dataset(monkeypatch, tmp_path):
     (run / "results.csv").write_text("epoch,time\n1,190\n")
     with pytest.raises(SystemExit, match=r"đã train 1/40 epoch"):
         train.main([str(cfg)])
-    with pytest.raises(SystemExit, match="Không thấy dataset"):
+    with pytest.raises(SystemExit, match="bị hỏng"):
         train.main([str(cfg), "--resume"])
 
 
