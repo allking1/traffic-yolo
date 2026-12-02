@@ -11,7 +11,7 @@ Phát hiện, theo vết và đếm người và phương tiện qua cổng trư
 ```
 Local (viết code, kiểm tra dữ liệu)  --git push-->  GitHub  --git pull-->  Colab (GPU: train, chạy video)
           ^                                                                       |
-          +------------- Google Drive for desktop (D:\Drive\DL-traffic) <---------+
+          +------------- Google Drive for desktop (G:\My Drive\DL-traffic) <------+
                            datasets/  videos/  runs/  exports/
 ```
 
