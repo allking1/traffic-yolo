@@ -44,18 +44,31 @@ def test_cells_reference_existing_repo_files():
     """Các file mà notebook gọi tới phải có trong repo."""
     for out in (mk.OUT, mkk.OUT):
         text = out.read_text(encoding="utf-8")
-        refs = ["scripts/train.py", "scripts/eval_test.py", "requirements.txt"]
-        refs += ["scripts/run_queues.py"] if out == mkk.OUT else ["scripts/track_video.py", *mk.CFGS]
+        refs = ["requirements.txt"]
+        refs += (["scripts/kaggle_run.py"] if out == mkk.OUT
+                 else ["scripts/train.py", "scripts/eval_test.py", "scripts/track_video.py", *mk.CFGS])
         for rel in refs:
             assert rel in text, f"{out.name} không gọi {rel}"
             assert (mk.REPO / rel).is_file(), rel
 
 
-def test_kaggle_queues_cover_all_experiments_once():
-    """2 GPU: mỗi config đúng một hàng đợi; 1 GPU: cả 4 config trên GPU 0."""
-    import run_queues
-    for queues in (mkk.QUEUES_2GPU, mkk.QUEUES_1GPU):
-        specs = [run_queues.parse_queue(q.split(" ", 1)[1]) for q in queues]
-        cfgs = [c.as_posix() for _, cs in specs for c in cs]
-        assert sorted(cfgs) == sorted(mk.CFGS)
-        assert len({d for d, _ in specs}) == len(specs)
+def test_kaggle_code_cells_are_ascii():
+    """Ô code của notebook Kaggle chỉ được dùng ASCII: lần đầu (08/12) ô có tiếng Việt có dấu bị cắt hỏng khi
+    đưa lên Kaggle (ô chỉ còn "(kh" -> _IncompleteInputError). Tiếng Việt chỉ để trong ô markdown."""
+    for i, src in _code_cells(mkk.OUT):
+        bad = sorted({ch for ch in src if ord(ch) > 127})
+        assert not bad, f"kaggle cell {i} có ký tự không phải ASCII: {bad}"
+
+
+def test_kaggle_cells_are_short():
+    """Notebook Kaggle chỉ gọi scripts/kaggle_run.py: ít ô, ô ngắn, gõ tay được nếu import trục trặc."""
+    cells = _code_cells(mkk.OUT)
+    assert len(cells) == 3
+    assert all(len(src.splitlines()) <= 10 for _, src in cells)
+
+
+def test_kaggle_guide_has_cells_verbatim():
+    """docs/kaggle_guide.md (cách B: gõ tay) phải chứa nguyên văn 3 ô code của notebook Kaggle."""
+    guide = (mk.REPO / "docs" / "kaggle_guide.md").read_text(encoding="utf-8")
+    for cell in (mkk.CELL_SETTINGS, mkk.CELL_CODE, mkk.CELL_RUN):
+        assert cell.strip("\n") in guide, cell

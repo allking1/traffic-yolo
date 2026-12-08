@@ -120,3 +120,31 @@ def test_last_lines_strips_progress_and_ansi(tmp_path):
     f = tmp_path / "q.log"
     f.write_bytes(b"a\r\n\x1b[34mtrain\x1b[0m: 1/6\r 6/6 done\r\nb\n")
     assert run_queues.last_lines(f, 5) == ["a", "6/6 done".rjust(9), "b"]
+
+
+def test_kaggle_queues_cover_all_experiments_once():
+    """2 GPU: mỗi config đúng một hàng đợi, mỗi GPU một kiến trúc; 1 GPU hoặc ép device: cả 4 trên một device."""
+    import kaggle_run
+    for n_gpu, override in ((2, None), (1, None), (0, "cpu")):
+        specs = [run_queues.parse_queue(q) for q in kaggle_run.queues_for(n_gpu, override)]
+        cfgs = sorted(c.stem for _, cs in specs for c in cs)
+        assert cfgs == ["exp02", "exp03", "exp04", "exp05"]
+        assert len({d for d, _ in specs}) == len(specs)
+    q0, q1 = kaggle_run.queues_for(2)
+    assert "exp02" in q0 and "exp04" in q0 and "exp03" in q1 and "exp05" in q1
+
+
+def test_smoke_estimate(tmp_path):
+    import json
+
+    import kaggle_run
+    for e, spe in (("exp03", 10.0), ("exp04", 8.0)):
+        name = load(e)["name"] + "_smoke"
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "run_meta.json").write_text(json.dumps({"seconds_per_epoch": spe}))
+    lines = kaggle_run.smoke_estimate(tmp_path, n_train=480, epochs=200, n_gpu=2)
+    text = "\n".join(lines)
+    assert "48 s/epoch" in text and "38 s/epoch" in text     # 10*4.8, 8*4.8
+    assert "5.3 giờ" in text                                  # 2 run * 200 epoch * 48 s / 3600 (GPU chậm hơn)
+    lines1 = kaggle_run.smoke_estimate(tmp_path, n_train=480, epochs=200, n_gpu=1)
+    assert "9.6 giờ" in "\n".join(lines1)                     # 2*200*(48+38.4)/3600

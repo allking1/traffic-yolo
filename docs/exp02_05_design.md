@@ -49,6 +49,6 @@ Viết ngày 08/12/2026. Dữ liệu: `gate_v1` (`docs/dataset_gate_v1.md`). Con
 
 ## Nơi chạy
 
-Kaggle "GPU T4 x2" (`notebooks/kaggle_train.ipynb`), dùng `scripts/run_queues.py`:
+Kaggle "GPU T4 x2" (`notebooks/kaggle_train.ipynb` gọi `scripts/kaggle_run.py`, hướng dẫn ở `docs/kaggle_guide.md`), dùng `scripts/run_queues.py`:
 - GPU 0 chạy exp02 → exp04, GPU 1 chạy exp03 → exp05;
 - mỗi run vẫn là single-GPU, nên cùng thiết lập với khi chạy trên Colab (`notebooks/colab_train.ipynb`, phương án dự phòng).
