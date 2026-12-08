@@ -15,7 +15,7 @@ Phân tích ngày 08/12/2026.
 6. **Lỗi còn lại tập trung ở:**
    - người nhỏ dưới 32 px (recall chỉ 0,42–0,64);
    - cảnh trên 90 vật/ảnh (recall giảm khoảng 12 điểm phần trăm so với cảnh thưa);
-   - xe đạp bị nhận thành xe máy (27–56% số xe đạp).
+   - xe đạp bị nhận thành xe máy (27–56% số xe đạp; theo confusion matrix ở conf 0.30 là 32–61%, mục 10).
 
 ## 2. Bảng chính: tập test (số chính thức từ Kaggle, `model.val`)
 
@@ -197,3 +197,53 @@ Model zero-shot cho conf rất thấp trên ảnh tô đen ngoài ROI (giống �
   - Trên 480 ảnh cảnh cổng, YOLO26s không hơn YOLOv8s về độ chính xác, và chậm hơn trên T4.
   - Ưu điểm thực tế của nó là hội tụ nhanh và bỏ được NMS.
   - Điểm yếu tiềm năng của head một-đối-một ở cụm đông chưa thấy rõ: recall ở cảnh ≥ 90 vật của exp03 thấp hơn exp02 0,05, một phần do ngưỡng conf khác nhau.
+
+## 10. Confusion matrix ở ngưỡng conf dùng thật (conf = 0.30)
+
+Confusion matrix do `model.val` sinh ra (trong `runs/*/test/`) được tính ở **conf = 0.001**, ngưỡng dùng để tính mAP. Vì vậy cột background có tới hàng chục nghìn FP (ví dụ 11 000 box person thừa ở exp02), không phản ánh lúc dùng thật. Mình vẽ lại bằng `scripts/plot_confusion.py`: cùng lớp `ConfusionMatrix` của ultralytics, ghép box theo IoU > 0.5, dùng dự đoán đã cache.
+
+### Vì sao chọn conf = 0.30 (quét trên val, không nhìn test)
+
+| Model | conf tối ưu F1 trên val | F1 ở 0.30 / F1 tối đa | Lệch đếm person ở 0.30 (val) | Lệch đếm motorbike ở 0.30 (val) |
+|---|---|---|---|---|
+| exp02 v8s COCO | 0,257 | 99,2% | +3,1% | −7,6% |
+| exp03 26s COCO | 0,373 | 98,4% | +0,8% | +4,9% |
+| exp04 v8s scratch | 0,391 | 98,8% | −0,1% | −6,9% |
+| exp05 26s scratch | 0,309 | 99,7% | −6,1% | −9,4% |
+| B0 v8s / B0 26s zero-shot | 0,065 / 0,070 | 73,9% / 79,1% | −75,9% / −79,5% | −78,3% / −74,6% |
+
+- 0.30 nằm giữa dải ngưỡng tối ưu (0,26–0,39) của 4 model fine-tune. Ở đó mỗi model giữ được ≥ 98% F1 tối đa của nó, và độ lệch đếm trên val nhỏ nhất.
+- Ngưỡng thấp hơn thì đếm dư nhanh: ở 0.20 dư 10–40%. Ngưỡng cao hơn thì đếm thiếu: ở 0.50 thiếu 18–36%.
+- Dùng một ngưỡng chung thì 6 ma trận so sánh trực tiếp được với nhau.
+- Model COCO zero-shot cho conf rất thấp trên ảnh tô đen ngoài ROI: ở 0.30 nó bỏ sót khoảng 75% số vật. Vì vậy có thêm hình phụ ở ngưỡng tối ưu của nó (0.07).
+
+![Confusion matrix conf 0.30](figures/exp02_05/confusion_conf030.png)
+
+![Confusion matrix B0 conf 0.07](figures/exp02_05/confusion_b0_conf007.png)
+
+**Cách đọc:** cột là lớp thật, hàng là lớp dự đoán. % chia theo cột: ở cột lớp thật là tỉ lệ vật thật rơi vào từng hàng; ở cột background là tỉ lệ trong tổng số FP. Hàng background là vật bị bỏ sót.
+
+### Số chính trên tập test, conf = 0.30
+
+| | exp02 v8s COCO | exp03 26s COCO | exp04 v8s scratch | exp05 26s scratch | B0 v8s (0.07) | B0 26s (0.07) |
+|---|---|---|---|---|---|---|
+| person tìm đúng | **86%** | 85% | 83% | 79% | 57% | 45% |
+| person bị bỏ sót | 13% | 15% | 17% | 20% | 42% | 53% |
+| motorbike tìm đúng | 78% | **80%** | 78% | 75% | 43% | 56% |
+| motorbike bị bỏ sót | 20% | 17% | 20% | 23% | 52% | 41% |
+| bicycle tìm đúng | **46%** | 39% | 17% | 27% | 47% | 54% |
+| **bicycle → motorbike** | 32% | 36% | **61%** | 47% | 24% | 22% |
+| person ↔ motorbike (mỗi chiều) | ≤ 2% | ≤ 2% | ≤ 2% | ≤ 2% | 1–3% | 1–2% |
+| FP: person / motorbike / bicycle | 903 / 330 / 7 | 861 / **487** / 9 | 925 / 339 / 9 | 786 / 326 / 13 | 1114 / 722 / 125 | 728 / 995 / 209 |
+
+### Nhận xét
+
+1. **Nhầm giữa person và motorbike gần như không có** (≤ 2% mỗi chiều ở mọi model fine-tune). Quy ước kiểu COCO (người lái có box `person` riêng, box xe chỉ bao xe) không làm model rối. Lỗi chính của hai lớp này là **bỏ sót** (hàng background: 13–20%) và **box thừa trên nền** (cột background).
+2. **FP chủ yếu là person** (63–73% số FP). Phần lớn là người ở xa hoặc bị che. Trong đó có thể có cả người mà nhãn đã bỏ theo quy tắc (thấy dưới khoảng 1/3, sát mép vùng đen). Cần xem ảnh để tách "FP thật" với "nhãn thiếu"; đó là việc của error analysis bằng hình.
+3. **exp03 ở conf 0.30 dư box motorbike** (487 FP, so với 330 của exp02). Ngưỡng tối ưu của nó là 0,37, cao hơn. Đây là ví dụ cụ thể cho thấy mỗi kiến trúc có thang conf khác nhau, nên khi chọn ngưỡng cho bước đếm phải chọn riêng cho từng model.
+4. **Xe đạp chủ yếu bị nhận thành xe máy, ít khi bị bỏ sót:** 32–61% sang motorbike, chỉ 20–25% vào background.
+   - **Train from scratch làm việc này nặng hơn nhiều** (61% ở exp04): không có hiểu biết sẵn từ COCO, model gần như coi xe đạp là xe máy.
+   - Điểm đáng chú ý: **model COCO chưa fine-tune ít nhầm hơn** (22–24%) và tìm đúng xe đạp ngang bằng exp02 (47% so với 46%). Fine-tune trên 73 xe đạp và 5 951 xe máy (tỉ lệ khoảng 1:80) đã kéo bộ phân lớp lệch về phía xe máy.
+   - AP bicycle tăng sau fine-tune (0,39 → 0,59) là nhờ **bớt FP** (125–209 box xe đạp thừa còn 7–9), không nhờ tìm thêm xe đạp.
+   - Đây là bằng chứng trực tiếp cho câu hỏi của cô về **lệch phân phối nhãn**. Hướng xử lý: gộp thành "xe hai bánh", tăng trọng số hoặc lấy mẫu dư lớp bicycle, hoặc gán thêm nhãn xe đạp.
+5. **Fine-tune giảm bỏ sót person từ 42–53% xuống 13–15%**, và giảm bỏ sót motorbike từ 41–52% xuống 17–20%. Đây là con số dễ hiểu nhất cho slide.
