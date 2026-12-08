@@ -4,12 +4,28 @@
 #                 Lấy từ metadata của file (atom mvhd, lưu theo UTC). Điện thoại có thể ghi lúc bắt đầu
 #                 hoặc lúc kết thúc quay, nên sai số tối đa bằng độ dài video (vài phút): đủ cho phân tích theo khung giờ.
 #   roi_setup   : tên đa giác ROI trong configs/roi/gate.yaml (mỗi lần đặt máy một setup)
+#   split       : video thuộc tập nào (train / val / test). Một chuỗi = cả video. Danh sách [tập, giây_đầu, giây_cuối]
+#                 = chia video theo khối thời gian (giây_cuối null = tới hết video); phần không khai báo bị bỏ.
+#                 Quy tắc: chia theo buổi quay / khối thời gian, KHÔNG chia frame liền kề vào 2 tập (rò rỉ dữ liệu).
+#
+# Cách chia (Bảo chốt 07/12, lý do ở PLAN.md mục 0.7):
+#   train: v1-v4 (09-10/2026, ban ngày) + v5 phút 0-7 + v7, v8 (tối)
+#   val  : v5 phút 8-10 (phút 7-8 bỏ trống làm vùng đệm) + v10 (tối, rất đông)
+#   test : v6 (trưa) + v9 (chạng vạng, cao điểm). v9 cách train gần nhất (v7) 7 phút, v10 (val) nằm giữa.
+#   Buổi tối quay liền 17:26 -> 17:49 theo thứ tự v9 -> v10 -> v7 -> v8 (số thứ tự file KHÔNG theo thời gian).
 #
 # Video mới quay thêm: thêm một mục ở đây (tên file theo dạng gate_YYYYMMDD_HHMM.mp4), và một setup ROI nếu
 # máy đặt khác lần trước.
 
 videos:
-  "video 1.mp4": {id: v1, recorded_at: "2026-09-29 07:57:37", roi_setup: A_0929_morning}
-  "video 2.mp4": {id: v2, recorded_at: "2026-09-29 12:18:48", roi_setup: B_0929_noon}
-  "video 3.MOV": {id: v3, recorded_at: "2026-10-05 14:08:19", roi_setup: C_1005_afternoon}
-  "video 4.MOV": {id: v4, recorded_at: "2026-10-05 14:30:38", roi_setup: C_1005_afternoon}
+  "video 1.mp4": {id: v1, recorded_at: "2026-09-29 07:57:37", roi_setup: A_0929_morning, split: train}
+  "video 2.mp4": {id: v2, recorded_at: "2026-09-29 12:18:48", roi_setup: B_0929_noon, split: train}
+  "video 3.MOV": {id: v3, recorded_at: "2026-10-05 14:08:19", roi_setup: C_1005_afternoon, split: train}
+  "video 4.MOV": {id: v4, recorded_at: "2026-10-05 14:30:38", roi_setup: C_1005_afternoon, split: train}
+  "video 5.MOV": {id: v5, recorded_at: "2026-12-07 09:43:04", roi_setup: D_1207_day,
+                  split: [[train, 0, 420], [val, 480, null]]}
+  "video 6.MOV": {id: v6, recorded_at: "2026-12-07 11:29:30", roi_setup: D_1207_day, split: test}
+  "video 9.MOV": {id: v9, recorded_at: "2026-12-07 17:26:28", roi_setup: E_1207_evening, split: test}
+  "video 10.MOV": {id: v10, recorded_at: "2026-12-07 17:32:53", roi_setup: E_1207_evening, split: val}
+  "video 7.MOV": {id: v7, recorded_at: "2026-12-07 17:39:03", roi_setup: E_1207_evening, split: train}
+  "video 8.MOV": {id: v8, recorded_at: "2026-12-07 17:44:19", roi_setup: E_1207_evening, split: train}

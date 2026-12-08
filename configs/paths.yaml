@@ -1,12 +1,22 @@
-# Đường dẫn theo môi trường. src/gatecount/paths.py tự chọn khối "colab" nếu có /content.
+# Đường dẫn theo môi trường. src/gatecount/paths.py tự chọn khối: "kaggle" nếu có biến KAGGLE_KERNEL_RUN_TYPE
+# hoặc /kaggle/working, "colab" nếu có /content, còn lại "local". Ép bằng biến GATECOUNT_ENV=local|colab|kaggle.
+# Mỗi key ghi đè được bằng biến môi trường GATECOUNT_<KEY> (ví dụ GATECOUNT_DRIVE).
 local:
   raw_data: D:/traffic-yolo/data         # dataset gốc — CHỈ ĐỌC
   raw_videos: D:/traffic-yolo/video      # video gốc — CHỈ ĐỌC
   work: D:/traffic-yolo/work             # dataset đã build, file tạm (gitignore)
   drive: G:/My Drive/DL-traffic          # Google Drive for desktop (ổ G:). PHẢI nằm trong "My Drive"
                                          # thì Colab mới thấy ở /content/drive/MyDrive/DL-traffic
+  kaggle_input: null
 colab:
   raw_data: null
   raw_videos: /content/drive/MyDrive/DL-traffic/videos
   work: /content/work                    # giải nén dataset vào đây (đĩa local của Colab, nhanh)
   drive: /content/drive/MyDrive/DL-traffic
+  kaggle_input: null
+kaggle:
+  raw_data: null
+  raw_videos: null                       # lần này không chạy video trên Kaggle
+  work: /tmp/work                        # dataset giải nén ở đĩa tạm: KHÔNG lọt vào Output của notebook
+  drive: /kaggle/working/DL-traffic      # runs/ nằm ở đây -> được lưu thành Output (giới hạn 20 GB)
+  kaggle_input: /kaggle/input            # dataset Kaggle (chỉ đọc, Kaggle tự giải nén zip khi upload)

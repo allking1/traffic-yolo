@@ -15,7 +15,7 @@ def d(*rows):
 
 
 def test_class_config_and_index():
-    names = yaml.safe_load((REPO / "configs/data/gate_classes.yaml").read_text(encoding="utf-8"))["names"]
+    names = yaml.safe_load((REPO / "configs/data/gate_classes_legacy5.yaml").read_text(encoding="utf-8"))["names"]
     assert names == ["person", "bicycle", "motorbike", "car", "large_vehicle"]
     assert pl.CLS["motorbike"] == 2
 

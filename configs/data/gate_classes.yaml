@@ -1,10 +1,13 @@
-# Bộ lớp CHÍNH THỨC (chốt 02/12, PLAN.md mục 2). Nơi duy nhất định nghĩa tên và THỨ TỰ lớp cho
-# frame cổng trường, nhãn tự động, gate_v1 và mọi data.yaml sinh ra sau này.
+# Bộ lớp CHÍNH THỨC (chốt 06/12, PLAN.md mục 0). Nơi duy nhất định nghĩa tên và THỨ TỰ lớp cho
+# gate_vN (scripts/build_gate_dataset.py) và mọi data.yaml sinh ra từ đó.
 # Model chỉ biết chỉ số lớp: lệch thứ tự giữa các tập sẽ làm metric sai hoàn toàn mà không có cảnh báo.
+# Roboflow export theo thứ tự chữ cái (bicycle, motorbike, person) -> build script ánh xạ THEO TÊN.
 #
-# Quy ước box (khớp với dataset IT và SoICT):
-#   motorbike : box bao cả xe lẫn người lái/người ngồi sau. Người trên xe KHÔNG gán person.
-#   bicycle   : box bao cả xe lẫn người đạp (IT gán như vậy, đã xem bằng mắt 02/12). Người đạp KHÔNG gán person.
-#   person    : chỉ người đi bộ (kể cả người dắt xe đi bộ thì gán person + xe riêng).
-#   large_vehicle : bus, coach/van 16 chỗ, truck, container.
-names: [person, bicycle, motorbike, car, large_vehicle]
+# Quy ước box kiểu COCO (Bảo chốt 06/12, chi tiết ở docs/labeling_guide.md):
+#   person    : mọi người, kể cả người lái, người ngồi sau, người đạp xe, người dắt xe.
+#   bicycle   : chỉ chiếc xe đạp (không bao người đạp).
+#   motorbike : chỉ chiếc xe máy / xe điện dáng xe máy (không bao người lái).
+#   Ô tô trong ROI không gán nhãn (thành nền): hệ thống không đếm ô tô.
+#
+# Bộ 5 lớp cũ (02/12) dùng cho scripts/prelabel.py nằm ở gate_classes_legacy5.yaml.
+names: [person, bicycle, motorbike]

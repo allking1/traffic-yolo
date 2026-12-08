@@ -1,0 +1,21 @@
+# exp03: YOLO26s, khởi tạo từ trọng số pretrained COCO (fine-tune).
+# Thuộc ma trận 2x2 (kiến trúc v8/26) x (init scratch/COCO) trên gate_v1. Thiết kế: docs/exp02_05_design.md.
+# Chỉ `model` và `train.pretrained` khác nhau giữa exp02-05: mỗi so sánh chỉ đổi một yếu tố.
+name: exp03_y26s_960_gatev1_coco
+model: yolo26s.pt
+data: gate_v1            # -> <drive>/datasets/gate_v1.zip (Kaggle: thư mục gate_v1/ trong /kaggle/input)
+
+train:                   # GIỐNG HỆT nhau ở exp02-05 (tests/test_experiments.py kiểm tra); truyền thẳng vào model.train()
+  epochs: 200            # cùng số epoch -> lịch LR (giảm tuyến tính theo tổng epoch) giống nhau giữa 4 run
+  patience: 50           # dừng sớm nếu mAP val không tăng sau 50 epoch (run COCO sẽ dừng sớm, run scratch cần lâu)
+  imgsz: 960             # box trung vị ~45-55 px, 10% nhỏ nhất ~30 px ở thang này (ở 640 chỉ còn ~20 px)
+  batch: 16              # T4 16 GB; nếu OOM, ultralytics 8.4 tự giảm batch ở epoch đầu
+  optimizer: AdamW       # đúng lựa chọn của 'auto' với ~30 iter/epoch (< 10k iter); ghi tường minh để
+  lr0: 0.001429          # YOLO26 không vô tình được MuSGD. lr0 = 0.002*5/(4+nc), công thức của 'auto'
+  momentum: 0.9          # 'auto' cũng đặt 0.9 cho AdamW (mặc định ultralytics là 0.937)
+  workers: 2             # Colab Free 2 CPU; Kaggle 4 CPU chia cho 2 hàng đợi
+  seed: 0
+  deterministic: true
+  cache: ram             # 685 ảnh ở 960 tốn ~1 GB RAM; đọc RAM nhanh hơn giải mã jpg mỗi epoch
+  plots: true
+  pretrained: true

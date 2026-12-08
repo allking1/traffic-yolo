@@ -31,3 +31,6 @@ __pycache__/
 
 # Thu m?c m?c d?nh ultralytics t? t?o khi ch?y ngo�i c?u h�nh
 datasets/
+
+# Export Roboflow (dữ liệu có ảnh học sinh; bản dựng sạch là work/datasets/gate_v1, zip trên Drive)
+dataset_roboflow/

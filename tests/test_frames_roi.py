@@ -212,3 +212,74 @@ def test_extract_frames_end_to_end(tmp_path, monkeypatch):
 
     with pytest.raises(SystemExit, match="đã có dữ liệu"):  # không ghi đè khi chưa có --overwrite
         ef.main(["--video-dir", str(vdir), "--videos", "video 1.mp4", "--total", "4", "--out", str(out)])
+
+
+# ------------------------------------------------------------------ chia tập train/val/test theo video / khối thời gian
+
+def test_parse_split_whole_and_segments():
+    from gatecount.videos import parse_split
+    whole = parse_split("test")
+    assert len(whole) == 1 and whole[0].split == "test" and whole[0].contains(0) and whole[0].contains(1e6)
+    segs = parse_split([["val", 480, None], ["train", 0, 420]])
+    assert [s.split for s in segs] == ["train", "val"]  # sắp theo thời gian
+    assert segs[0].contains(419.9) and not segs[0].contains(420)
+    assert parse_split(None) == []
+    with pytest.raises(ValueError, match="không hợp lệ"):
+        parse_split("dev")
+    with pytest.raises(ValueError, match="chồng nhau"):
+        parse_split([["train", 0, 500], ["val", 480, None]])
+    with pytest.raises(ValueError, match="giây_cuối"):
+        parse_split([["train", 100, 50]])
+
+
+def test_registry_split_rules():
+    """Cách chia đã chốt 07/12: mỗi video thuộc đúng một tập, trừ v5 (khối thời gian có vùng đệm)."""
+    reg = {e.id: e for e in load_registry().values()}
+    assert all(e.segments for e in reg.values()), "video nào cũng phải khai báo split"
+    assert {reg[v].segments[0].split for v in ("v6", "v9")} == {"test"}
+    assert reg["v10"].segments[0].split == "val"
+    v5 = reg["v5"]
+    assert v5.split_at(100) == "train" and v5.split_at(450) is None and v5.split_at(500) == "val"
+    # buổi tối quay liền: test (v9) không được liền kề train; giữa chúng phải có val (v10)
+    order = sorted((reg[v] for v in ("v7", "v8", "v9", "v10")), key=lambda e: e.recorded_at)
+    assert [e.id for e in order] == ["v9", "v10", "v7", "v8"]
+
+
+def test_video_entry_id_v10_not_confused_with_v1():
+    assert video_entry("video 10.MOV").id == "v10"
+    assert video_entry("video 1.mp4").id == "v1"
+
+
+def test_candidate_targets_respects_window():
+    t = ef.candidate_targets(total=600, fps=10, step=1.0)
+    assert t[0] == 0 and t[-1] == 590 and len(t) == 60
+    keep = lambda s: 20 <= s < 30  # noqa: E731
+    assert ef.candidate_targets(600, 10, 1.0, keep=keep) == list(range(200, 300, 10))
+    assert ef.candidate_targets(600, 10, 1.0, max_seconds=5) == [0, 10, 20, 30, 40]
+
+
+def test_resolve_quota_explicit_and_rest():
+    d = {"v7": 300.0, "v8": 300.0, "v5": 420.0}
+    assert ef.resolve_quota(d, 0, explicit=["v7=70", "v8=60", "v5=50"]) == {"v7": 70, "v8": 60, "v5": 50}
+    q = ef.resolve_quota(d, 180, explicit=["v5=50"])
+    assert q["v5"] == 50 and q["v7"] + q["v8"] == 130
+    with pytest.raises(SystemExit, match="không có video id"):
+        ef.resolve_quota(d, 100, explicit=["v99=5"])
+
+
+def test_extract_frames_split_filter(tmp_path):
+    vdir = tmp_path / "videos"
+    vdir.mkdir()
+    vw = cv2.VideoWriter(str(vdir / "video 1.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 10, (480, 270))
+    for i in range(60):
+        f = np.full((270, 480, 3), 90, np.uint8)
+        cv2.rectangle(f, (10 + i * 6, 150), (50 + i * 6, 200), (230, 230, 230), -1)
+        vw.write(f)
+    vw.release()
+    with pytest.raises(SystemExit, match="không có khối nào thuộc tập val"):
+        ef.main(["--video-dir", str(vdir), "--videos", "video 1.mp4", "--split", "val", "--out", str(tmp_path / "a")])
+    out = tmp_path / "b"
+    ef.main(["--video-dir", str(vdir), "--videos", "video 1.mp4", "--split", "train", "--quota", "v1=3",
+             "--out", str(out), "--zip-name", "t.zip"])
+    rows = list(csv.DictReader(open(out / "manifest.csv", encoding="utf-8")))
+    assert len(rows) == 3 and {r["split"] for r in rows} == {"train"}

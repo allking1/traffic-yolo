@@ -11,7 +11,9 @@
 # Tọa độ đa giác tính theo pixel của frame gốc 1920x1080, theo thứ tự đi vòng quanh vùng.
 # Nếu frame có độ phân giải khác, roi.py tự co giãn theo tỉ lệ.
 #
-# 3 buổi quay có khung hình lệch nhau (máy đặt lại mỗi lần), nên mỗi buổi một đa giác ("setup").
+# Các buổi quay có khung hình lệch nhau (máy đặt lại mỗi lần), nên mỗi lần đặt máy một đa giác ("setup").
+# Ngày 07/12: v5, v6 lệch nhau ít nên dùng chung D_1207_day; độ lệch giữa 2 video và độ trôi trong video
+# do bộ bù chuyển động xử lý (H từng frame).
 # Video nào dùng setup nào: khai báo ở configs/videos.yaml (trường roi_setup).
 # Video mới quay thêm: thêm một setup mới ở đây nếu máy đặt khác lần trước.
 #
@@ -34,3 +36,11 @@ setups:
     reference: {image: ref/C_1005_afternoon.jpg, source: "video 3.MOV @ 90 s"}
     polygon: [[0, 390], [200, 400], [690, 375], [745, 335], [1170, 435], [1255, 400], [1310, 405],
               [1320, 700], [1060, 800], [730, 1080], [0, 1080]]
+  D_1207_day:       # video 5, video 6 (07/12 09:43 và 11:29). Khung hình 2 video lệch nhau ít, camera trôi trong lúc quay
+    reference: {image: ref/D_1207_day.jpg, source: "video 5.MOV @ 540 s (frame lệch ít nhất tới mọi frame của v5, v6)"}
+    polygon: [[0, 470], [290, 492], [330, 502], [660, 492], [715, 445], [1150, 553], [1215, 500], [1280, 500],
+              [1280, 940], [1060, 960], [1010, 1080], [0, 1080]]
+  E_1207_evening:   # video 9, 10, 7, 8 (07/12 17:26 -> 17:49, quay liền, cùng một lần đặt máy)
+    reference: {image: ref/E_1207_evening.jpg, source: "video 9.MOV @ 300 s (frame lệch ít nhất tới mọi frame của v9, v10, v7, v8)"}
+    polygon: [[0, 375], [245, 378], [330, 352], [560, 345], [655, 295], [1100, 400], [1175, 375], [1238, 375],
+              [1238, 790], [1015, 805], [965, 1080], [0, 1080]]

@@ -37,6 +37,11 @@ Ví dụ:
   python -X utf8 scripts/extract_frames.py                    # 4 video, 300 frame
   python -X utf8 scripts/extract_frames.py --to-drive         # và chép zip lên Drive datasets/
   python -X utf8 scripts/extract_frames.py --videos "video 1.mp4" --total 10 --max-seconds 20 --out work/tmp_frames
+
+Theo tập (train/val/test khai báo ở configs/videos.yaml, trường split): --split chỉ lấy các video/khối thời gian
+thuộc tập đó, phần còn lại (kể cả vùng đệm) không đọc. --quota đặt số frame cụ thể cho từng video.
+  python -X utf8 scripts/extract_frames.py --split test --quota v9=70 v6=50 --dense-frac 0 --min-gap 4 \
+      --out work/gate_frames_1207/test --zip-name gate_frames_1207_test.zip
 """
 from __future__ import annotations
 
@@ -57,7 +62,7 @@ import numpy as np
 
 from gatecount.paths import get_paths
 from gatecount.roi import make_stabilizer, roi_for_video
-from gatecount.videos import load_registry, video_entry
+from gatecount.videos import SPLITS, load_registry, video_entry
 
 THUMB_W, THUMB_H = 192, 108   # ảnh thu nhỏ để so sánh: đủ thấy người/xe, đủ nhỏ để chạy nhanh
 DIFF_PIXEL_THR = 25           # pixel khác nền hơn mức này (thang 0-255) thì coi là "có vật"
@@ -85,6 +90,25 @@ def allocate_quota(durations: dict[str, float], total: int, weights: dict[str, f
     for k in sorted(raw, key=lambda k: raw[k] - out[k], reverse=True)[:rest]:
         out[k] += 1
     return out
+
+
+def resolve_quota(durations: dict[str, float], total: int, weights: dict[str, float] | None = None,
+                  explicit: list[str] | None = None) -> dict[str, int]:
+    """Quota mỗi video: video ghi trong `explicit` ("v9=70") lấy đúng số đó; các video còn lại chia
+    (total - tổng số đã ghi) theo độ dài x hệ số. Ghi đủ mọi video thì --total bị bỏ qua."""
+    fixed = {}
+    for kv in explicit or []:
+        k, _, v = kv.partition("=")
+        if k not in durations:
+            raise SystemExit(f"[LỖI] --quota {kv}: không có video id '{k}' trong lần chạy này ({', '.join(durations)})")
+        fixed[k] = int(v)
+    rest = {k: d for k, d in durations.items() if k not in fixed}
+    if not rest:
+        return fixed
+    left = total - sum(fixed.values())
+    if left < len(rest):
+        raise SystemExit(f"[LỖI] --total {total} không đủ cho các video chưa ghi quota ({', '.join(rest)})")
+    return {**fixed, **allocate_quota(rest, left, weights)}
 
 
 def thumb_diff(a: np.ndarray, b: np.ndarray, mask: np.ndarray) -> float:
@@ -211,10 +235,20 @@ def scale_H(H: np.ndarray, sx: float, sy: float) -> np.ndarray:
     return S @ H @ np.linalg.inv(S)
 
 
-def read_candidates(video: Path, step: float, max_seconds: float, roi, stabilizer=None) -> tuple[Candidates, dict]:
+def candidate_targets(total: int, fps: float, step: float, max_seconds: float = 0.0, keep=None) -> list[int]:
+    """Chỉ số frame của các ứng viên: 1 frame mỗi `step` giây, trong `max_seconds` đầu (0 = hết video),
+    và chỉ giữ giây t mà keep(t) đúng (ví dụ nằm trong khối thời gian của tập val)."""
+    last = total if max_seconds <= 0 else min(total, int(max_seconds * fps))
+    idx = sorted({int(round(k * step * fps)) for k in range(int(last / (step * fps)) + 1)})
+    return [i for i in idx if i < last and (keep is None or keep(i / fps))]
+
+
+def read_candidates(video: Path, step: float, max_seconds: float, roi, stabilizer=None,
+                    keep=None) -> tuple[Candidates, dict]:
     """Đọc tuần tự (không seek, vì seek trên HEVC chậm và không chính xác), giữ 1 frame mỗi `step` giây.
     Ứng viên được lưu ở dạng JPEG trong RAM để chỉ phải giải mã video một lần.
-    Có stabilizer thì mỗi ứng viên được đăng ký về frame tham chiếu (bù camera trôi)."""
+    Có stabilizer thì mỗi ứng viên được đăng ký về frame tham chiếu (bù camera trôi).
+    keep(t): chỉ lấy ứng viên ở giây t thỏa điều kiện (dùng khi trích theo tập train/val/test)."""
     cap = cv2.VideoCapture(str(video))
     w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -223,7 +257,8 @@ def read_candidates(video: Path, step: float, max_seconds: float, roi, stabilize
     if not cap.isOpened() or w == 0 or fps <= 0:
         raise SystemExit(f"[LỖI] OpenCV không đọc được video: {video}")
     last = total if max_seconds <= 0 else min(total, int(max_seconds * fps))
-    targets = iter(sorted({int(round(k * step * fps)) for k in range(int(last / (step * fps)) + 1)}))
+    tlist = candidate_targets(total, fps, step, max_seconds, keep)
+    targets = iter(tlist)
     nxt = next(targets, None)
     c = Candidates()
     enc = [int(cv2.IMWRITE_JPEG_QUALITY), JPEG_QUALITY]
@@ -263,7 +298,9 @@ def read_candidates(video: Path, step: float, max_seconds: float, roi, stabilize
         thumbs.append(t)
     c.thumbs = np.stack(thumbs) if thumbs else np.zeros((0, THUMB_H, THUMB_W), np.uint8)
     c.small = []  # không cần nữa, giải phóng RAM
-    info = {"width": w, "height": h, "fps": fps, "frames": total, "duration_s": last / fps}
+    # duration_s = độ dài phần video được xét (dùng để chia quota), không phải cả video khi có keep
+    info = {"width": w, "height": h, "fps": fps, "frames": total, "video_s": total / fps,
+            "duration_s": last / fps if keep is None else len(tlist) * step}
     return c, info
 
 
@@ -308,6 +345,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--weight", nargs="*", default=[], metavar="ID=HỆ_SỐ",
                     help="nhân quota của video, ví dụ v3=1.5")
     ap.add_argument("--max-seconds", type=float, default=0.0, help="chỉ đọc bấy nhiêu giây đầu mỗi video (0 = hết)")
+    ap.add_argument("--split", choices=SPLITS, default=None,
+                    help="chỉ lấy video/khối thời gian thuộc tập này (configs/videos.yaml, trường split)")
+    ap.add_argument("--quota", nargs="*", default=[], metavar="ID=SỐ_FRAME",
+                    help="số frame cụ thể cho từng video, ví dụ v9=70 v6=50; video không ghi thì chia phần còn lại "
+                         "của --total theo độ dài")
     ap.add_argument("--zip-name", default="gate_frames_v1.zip")
     ap.add_argument("--to-drive", action="store_true", help="chép zip lên <drive>/datasets/")
     ap.add_argument("--overwrite", action="store_true", help="cho phép ghi đè thư mục --out đã có")
@@ -324,13 +366,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     reg = load_registry()
-    names = args.videos or [e.file for e in reg.values()]
+    if args.videos:
+        names = args.videos
+    elif args.split:
+        names = [e.file for e in reg.values() if e.segments_for(args.split)]
+    else:
+        names = [e.file for e in reg.values()]
     videos = []
     for n in names:
         v = args.video_dir / n
         if not v.is_file():
             raise SystemExit(f"[LỖI] Không thấy video: {v}")
-        videos.append((v, video_entry(v, reg), roi_for_video(v, registry=reg)))
+        e = video_entry(v, reg)
+        if args.split and not e.segments_for(args.split):
+            raise SystemExit(f"[LỖI] {n} không có khối nào thuộc tập {args.split} (configs/videos.yaml)")
+        videos.append((v, e, roi_for_video(v, registry=reg)))
+    if not videos:
+        raise SystemExit(f"[LỖI] Không có video nào thuộc tập {args.split}")
 
     if args.out.exists() and any(args.out.iterdir()) and not args.overwrite:
         raise SystemExit(f"[LỖI] {args.out} đã có dữ liệu. Thêm --overwrite nếu chắc chắn muốn ghi đè "
@@ -351,7 +403,10 @@ def main(argv: list[str] | None = None) -> None:
         t0 = time.time()
         if not args.no_stabilize and e.roi_setup not in stabs:
             stabs[e.roi_setup] = make_stabilizer(e.roi_setup)
-        c, info = read_candidates(v, args.step, args.max_seconds, roi, stabs.get(e.roi_setup))
+        keep = None
+        if args.split:
+            keep = (lambda e_, sp: (lambda t: e_.split_at(t) == sp))(e, args.split)
+        c, info = read_candidates(v, args.step, args.max_seconds, roi, stabs.get(e.roi_setup), keep)
         cands[e.id], infos[e.id] = c, info
         st = [r["reg_status"] for r in c.reg]
         print(f"[đọc] {v.name}: {len(c.frames)} ứng viên, {info['duration_s']:.0f} s, {time.time() - t0:.0f} s xử lý; "
@@ -359,7 +414,7 @@ def main(argv: list[str] | None = None) -> None:
         if st.count("none"):
             print(f"  [CẢNH BÁO] {v.name}: không frame nào khớp được với ảnh tham chiếu, ROI giữ cố định theo pixel. "
                   "Kiểm tra lại setup ROI của video này.")
-    quota = allocate_quota({k: i["duration_s"] for k, i in infos.items()}, args.total, weights)
+    quota = resolve_quota({k: i["duration_s"] for k, i in infos.items()}, args.total, weights, args.quota)
 
     rows, summary_videos, homographies = [], {}, {}
     for v, e, roi in videos:
@@ -378,7 +433,8 @@ def main(argv: list[str] | None = None) -> None:
             (args.out / "images" / name).write_bytes(mj)
             (args.out / "images_raw" / name).write_bytes(c.jpg_raw[i])
             wall = e.recorded_at + timedelta(seconds=c.times[i])
-            rows.append({"file": name, "video": e.file, "video_id": e.id, "roi_setup": e.roi_setup,
+            rows.append({"file": name, "video": e.file, "video_id": e.id, "split": e.split_at(c.times[i]) or "",
+                         "roi_setup": e.roi_setup,
                          "frame": c.frames[i], "t_sec": round(c.times[i], 3),
                          "wallclock": wall.strftime("%Y-%m-%d %H:%M:%S"),
                          "activity": round(float(act[i]), 4), "reason": why, **c.reg[i]})
@@ -391,6 +447,7 @@ def main(argv: list[str] | None = None) -> None:
         sel_act = act[[i for i, _ in picks]]
         summary_videos[e.id] = {
             "file": e.file, "roi_setup": e.roi_setup, "roi_area_frac": round(roi.area_fraction(), 3),
+            "segments": [[sg.split, sg.start, sg.end] for sg in e.segments],
             "recorded_at": e.recorded_at.strftime("%Y-%m-%d %H:%M:%S"), **infos[e.id],
             "candidates": len(c.frames), "quota": quota[e.id], "selected": len(picks),
             "by_reason": {r: reasons.count(r) for r in ("dense", "uniform", "fill")},

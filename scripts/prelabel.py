@@ -52,7 +52,7 @@ import yaml
 from gatecount.paths import get_paths
 
 REPO = Path(__file__).resolve().parents[1]
-NAMES = yaml.safe_load((REPO / "configs/data/gate_classes.yaml").read_text(encoding="utf-8"))["names"]
+NAMES = yaml.safe_load((REPO / "configs/data/gate_classes_legacy5.yaml").read_text(encoding="utf-8"))["names"]
 CLS = {n: i for i, n in enumerate(NAMES)}
 COCO = {"person": 0, "bicycle": 1, "car": 2, "motorcycle": 3, "bus": 5, "truck": 7}
 COLORS = {"person": (0, 200, 255), "bicycle": (255, 200, 0), "motorbike": (0, 255, 0), "car": (255, 0, 255),

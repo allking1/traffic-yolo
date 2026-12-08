@@ -2,7 +2,119 @@
 
 > **Phiên mới đọc theo thứ tự:** `CLAUDE.md` (bối cảnh, tiêu chí chấm của cô) → **file này** (trạng thái thật, quyết định đã chốt, việc tiếp theo) → `docs/exp01_analysis.md` (kết quả gần nhất).
 > Chỗ nào file này khác `CLAUDE.md` thì theo file này, vì file này dựa trên dữ liệu và kết quả thật.
-> Cập nhật lần cuối: **02/12/2026, khoảng 15:30**. **Hạn nộp: 14/12/2026.**
+> Cập nhật lần cuối: **08/12/2026** (mục 0.8). **Hạn nộp: 14/12/2026.**
+
+---
+
+## 0. ĐỔI HƯỚNG NGÀY 06/12 (đọc trước, mục này thắng mọi chỗ khác trong file)
+
+Bảo chốt ngày 06/12, sau khi thảo luận ưu nhược điểm:
+
+1. **Train, val và test đều chỉ dùng cảnh cổng trường.** Bỏ hẳn `public_v0` khỏi exp02.
+   - **exp01 giữ nguyên làm baseline cho báo cáo**: "train trên dữ liệu công khai" (mAP50 0.87 trên val công khai) so với "train trên cảnh cổng". Đây là bằng chứng về domain gap.
+   - Hệ quả: bỏ việc gán `person` tự động cho 12k ảnh công khai và việc lặp frame cổng 5 lần (bước D cũ). Dataset nhỏ nên train nhanh.
+2. **Chỉ còn 3 lớp: `0 person, 1 bicycle, 2 motorbike`.** Bỏ `car` và `large_vehicle` vì trong ROI gần như không có (nhãn sẵn trên 300 frame: car 0, large_vehicle 1).
+   - Ô tô lọt vào ROI thì **không gán nhãn** (thành nền). Giới hạn này phải ghi trong báo cáo: hệ thống không đếm ô tô.
+   - `bicycle` rất hiếm (khoảng 30–40 box trong 300 frame, sau khi bỏ box chỉ thấy bánh). AP sẽ không ổn định. Sau khi đánh giá, nếu quá kém thì cân nhắc gộp vào `motorbike` thành "xe hai bánh".
+3. **Chia tập theo ngày quay:**
+   - **train:** cả 4 video cũ (v1, v2 ngày 29/09; v3, v4 ngày 05/10), dùng đúng 300 frame đã trích (không trích lại, không lấy dày hơn).
+   - **val và test:** **chỉ** từ video quay ngày **07/12**. Ví dụ: buổi sáng → val (khoảng 80–100 frame), buổi trưa và chiều → test (khoảng 120–150 frame).
+   - Video ngày 07/12 **không được đưa vào train**: xe đỗ trong sân cùng ngày sẽ xuất hiện ở cả train và test (rò rỉ).
+   - Chốt video nào vào val, video nào vào test **trước khi train**, không đổi sau khi thấy kết quả.
+   - Nếu sau này quay thêm một ngày khác, video ngày đó mới được đưa vào train (thí nghiệm exp03).
+   - ⚠ **Cập nhật 06/12 tối:** Bảo muốn video quay 07/12 dùng cho **cả train, val và test**. Khi đó phải chia theo **buổi quay** (không chia frame trong cùng một video) và cân nhắc rủi ro xe đỗ cùng ngày lọt vào cả train lẫn test.
+   - ✅ **Đã chốt 07/12, xem mục 0.7** (thay cho các gạch đầu dòng về val/test ở trên).
+4. **Gán nhãn:** Roboflow gói Core, project của nhóm `le-quang-phuc/hust-traffic-cnt1` (để public, Bảo chấp nhận). **Không dùng `gate_frames_v1_prelabeled.zip`** (vẫn giữ trên Drive). Ảnh trên Roboflow là ảnh đã tô đen ngoài ROI (`gate_frames_v1`), tên file đổi `.0s` thành `-0s`.
+   - ⚠ **Roboflow xếp lớp theo thứ tự chữ cái khi export** (`bicycle, motorbike, person`). Script dựng dataset phải **ánh xạ theo tên lớp**, không theo chỉ số.
+4b. **Quy ước người lái đổi sang kiểu COCO (Bảo chốt 06/12):** mọi người, kể cả người lái, người ngồi sau, người đạp xe, đều có box `person`; box `motorbike`/`bicycle` **chỉ bao chiếc xe**.
+   - Lý do: đã bỏ dataset công khai nên không cần khớp quy ước IT/SoICT nữa; Auto Label của Roboflow, nhãn nhóm đã duyệt và model COCO pretrained đều theo kiểu này, nên ít công sửa và hợp với tập train nhỏ.
+   - Hệ quả cho bước đếm (F): người lái và người đi bộ phân biệt **ở cấp track**: track `person` đi cùng một track xe trong phần lớn đời sống của nó là người lái, không đếm là người đi bộ. Có thêm số liệu "tổng số người qua cổng".
+   - `scripts/prelabel.py` (luật gộp người lái vào box xe) đã lỗi thời. `docs/labeling_guide.md` đã viết lại theo kiểu COCO, 3 lớp (06/12).
+4c. **Nhãn khởi đầu cho 300 frame train (06/12): gộp Auto Label của Roboflow với YOLO11x COCO.**
+   - Auto Label (model ngôn ngữ thị giác, nhóm chạy): 7 803 person, 3 428 motorbike, 58 bicycle. Đúng kiểu COCO, nhưng box rộng/lệch 10–20 px và sót khoảng 1/4 xe máy ở cụm đông (v3). Preview so sánh trên `v3_t106`: Auto Label 23 xe máy; GPT-6.2 Sol có 3 ảnh mẫu 32; Gemini 4 Argon 11.
+   - YOLO11x COCO chạy local trên ảnh gốc (imgsz 1280, CPU, 574 s cho 300 frame), giữ box có ≥ 1/3 diện tích trong ROI.
+   - Gộp theo từng lớp (xe đạp/xe máy khớp chung), khớp tham lam IoU ≥ 0.4: box khớp được **lấy hình học của YOLO** (IoU trung bình 0.81 giữa hai nguồn); box chỉ có ở Auto Label thì giữ; box chỉ có ở YOLO thì thêm nếu conf ≥ 0.30 (motorbike), 0.40 (person), 0.50 (bicycle). Xe YOLO bắt với conf 0.3–0.5 kiểm bằng mắt phần lớn là xe thật bị che.
+   - Kết quả: khoảng 3 900 motorbike (+13%), 8 000 person, 55 bicycle. 6 ảnh nhóm đã sửa tay được giữ nguyên.
+   - Đã ghi đè lên Roboflow bằng upload zip. **Hệ quả phụ:** upload qua API đưa 294 ảnh thẳng vào Dataset (job `fused-autolabel-yolo11x-0612`), không còn ở job duyệt; nhóm sửa trực tiếp trong Dataset. Bản sao nhãn Auto Label gốc và kết quả YOLO: `work/roboflow_backup/`. (Script tạm ở đó đã được đưa vào repo ngày 07/12, xem mục 0.7.)
+   - **Bản v2 (06/12 tối, đang dùng):** Bảo thấy box trên xe chỉ lộ nửa hoặc đuôi xe; siết lại toàn bộ (`run2.py` + `fuse2.py`):
+     - thêm lượt YOLO11x imgsz 1920 (conf ≥ 0.05) gộp với lượt 1280 → khớp được nhiều box của Auto Label hơn, box sát vật hơn;
+     - **thu mọi box về phần nằm trong ROI** (ROI dời theo homography từng frame); bỏ box có < 60% (person) / < 50% (xe) diện tích trong ROI — loại "chỉ thấy chân" dưới mép vùng đen;
+     - **mô hình kích thước kỳ vọng**: log(diện tích) tuyến tính theo y đáy box, fit riêng từng setup camera và lớp trên box tin cậy. Bỏ box có diện tích < 0.2 kỳ vọng; < 0.22 (xe) / 0.25 (người) nếu conf < 0.75; < 0.33 nếu bị mép ROI/mép ảnh cắt; box xe chỉ YOLO thấy mà > 2 lần kỳ vọng và conf < 0.5 (thường gộp nhiều xe). Ngưỡng chọn bằng cách xem ảnh ghép các box ở từng khoảng tỉ lệ. Xe đạp không áp luật này (dáng mảnh), nhóm kiểm tay;
+     - khử trùng: NMS cùng lớp IoU 0.6, box nhỏ nằm gần trọn trong box lớn cùng lớp (IoA ≥ 0.85, người 0.9) thì bỏ; box cao < 15 px hoặc rộng < 8 px thì bỏ.
+     - Kết quả: 3 938 motorbike, 7 874 person, 39 bicycle trên 300 frame (v3: 27 xe máy, 45 người mỗi frame). Đã bỏ 361 mảnh vụn, 676 box gần hết nằm ngoài ROI, 452 box trùng. 7 ảnh nhóm sửa tay được giữ nguyên.
+   - **Video 07/12 (val/test):** dùng cùng cách (Auto Label GPT-6.2 Sol có 8–10 ảnh mẫu lấy từ frame train đã duyệt, gộp với YOLO11x), nhưng **nhóm phải duyệt 100% từng ảnh**. Không dùng model của chính mình (exp02) để gán sẵn tập test, vì nhãn test sẽ nghiêng theo model cần đánh giá.
+4d. **Quy tắc gán nhãn đã rà lại cho cảnh cổng (06/12 tối)**, ghi ở `docs/labeling_guide.md` mục 3 và bảng 3a:
+   - giữ vật bị che nếu **nhận ra chắc chắn lớp và thấy khoảng 1/3 trở lên**; chỉ thấy một bánh, đuôi xe, đèn hậu, một gương, cái mũ thì bỏ (Bảo đã bỏ các box xe đạp chỉ thấy bánh — đúng quy tắc này);
+   - vật vắt qua mép vùng đen/mép ảnh: box chỉ bao phần thấy được; giữ nếu khoảng một nửa trở lên trong vùng thấy được, người phải thấy đầu hoặc thân trên (khớp với luật lọc tự động 60%/50%);
+   - **nhất quán giữa frame liền nhau** (frame cách nhau khoảng 1 s, xe đỗ lặp lại nhiều frame);
+   - cụm dính không tách được thì không vẽ một box to bao cả cụm.
+5. **Còn treo:**
+   - Trang artifact hướng dẫn cho nhóm (https://claude.ai/artifact/CYwopcMXAMD6ydpAbUYXGQ) vẫn là bản cũ 5 lớp; bản đúng là `docs/labeling_guide.md`.
+   - ~~`configs/data/gate_classes.yaml` vẫn theo 5 lớp~~ → đã chuyển sang 3 lớp ngày 08/12 (mục 0.8). `scripts/prelabel.py` (lỗi thời) dùng `gate_classes_legacy5.yaml`.
+   - **08/12:** đã commit code, config và tài liệu dạng chữ (gồm PLAN này và code ngày 07/12), vì Kaggle/Colab cần `git pull`. **Vẫn chưa commit** mọi ảnh (`configs/roi/ref/*_1207_*.jpg`, `docs/figures/labeling/`) và `docs/labeling_guide.md`: chờ Bảo quyết cách xử lý ảnh có mặt học sinh trên repo GitHub đang public (mục 9). Ảnh minh họa cũ đã chuyển ra `work/old_labeling_figures/`.
+6. **Việc ngày 07/12:** đã làm phần lớn, trạng thái và việc tiếp theo ở mục 0.7.
+7. **Video quay ngày 07/12: chia tập và chuẩn bị gán nhãn (Bảo chốt 07/12).**
+   - **6 video** (đã có ở `D:/traffic-yolo/video/`, ⚠ **chưa có trên Drive** `DL-traffic/videos/`, Colab cần để chạy tracking). Đều 1920x1080 @ 59.94 fps. Giờ quay lấy từ metadata:
+
+     | Video | Giờ quay | Dài | Cảnh | Tập |
+     |---|---|---|---|---|
+     | v5 | 09:43–09:53 | 10.0 phút | sáng, nắng gắt, bóng cây mạnh, thưa | **train** phút 0–7, **val** phút 8–10 (phút 7–8 bỏ làm vùng đệm) |
+     | v6 | 11:29–11:39 | 10.2 phút | trưa, giờ ra về, thưa đến vừa | **test** |
+     | v9 | 17:26–17:31 | 5.3 phút | chạng vạng, **đông nhất** | **test** |
+     | v10 | 17:32–17:37 | 5.0 phút | tối, rất đông | **val** |
+     | v7 | 17:39–17:44 | 5.0 phút | tối, đông vừa rồi thưa dần | **train** |
+     | v8 | 17:44–17:49 | 5.0 phút | tối hẳn, thưa | **train** |
+
+     Cộng thêm train cũ: v1–v4 (300 frame, toàn ban ngày).
+   - **Số thứ tự file không theo thời gian:** buổi tối quay gần như liền 17:26 → 17:49 theo thứ tự v9 → v10 → v7 → v8 (IMG_6982–6985), mỗi file cách nhau khoảng 1 phút.
+   - **Vì sao chia như vậy** (để trả lời cô):
+     - test cách train xa nhất: v9 cách v7 (train gần nhất) 7 phút, v10 (val) nằm giữa làm vùng đệm; v6 cách v5 khoảng 1,5 giờ. Nếu v10 vào test thì chỉ cách train 1 phút, cùng một đám đông, mAP đẹp giả;
+     - test là cảnh khó nhất (cao điểm tan trường lúc chạng vạng) cộng cảnh trưa, đúng mục đích phân tích;
+     - val có cả sáng và tối để chọn epoch và chỉnh conf/IoU;
+     - train cũ toàn ban ngày nên phải thêm cảnh tối (v7, v8) vào train. **Thí nghiệm cho báo cáo:** exp02a (chỉ train cũ) so với exp02b (train cũ + frame mới), chỉ đổi đúng yếu tố dữ liệu, trả lời câu "lệch phân phối" của cô;
+     - xe đỗ: ROI loại bãi xe dưới mái tôn và góc dưới phải (giống setup C), nên xe đỗ suốt buổi tối không lọt vào cả train lẫn test;
+     - **rủi ro chấp nhận, ghi vào báo cáo:** v10 (val) liền v9 (test), nên conf/IoU chỉnh trên val có thể hợp test hơn thực tế một chút; v5 chia theo khối thời gian (có vùng đệm, cảnh thưa nên rò rỉ ít).
+   - **Số frame chốt khoảng 390** (val/test duyệt 100%, cao điểm có 80–120 vật/ảnh):
+     - train v7+v8 khoảng 130 và v5 phút 0–7 khoảng 50 (`--dense-frac 0.7`);
+     - val v10 khoảng 60 và v5 phút 8–10 khoảng 25; test v9 khoảng 70 và v6 khoảng 50. Val và test **rải đều theo thời gian** (`--dense-frac 0 --min-gap 4`) để mAP phản ánh đúng phân phối thật.
+     - Thứ tự gán: val/test trước (có test là đo được baseline COCO và exp01 ngay), rồi train v7/v8 (cảnh tối), cuối cùng v5.
+     - Đếm tay ground truth: test v9 2 phút + v6 3 phút; val v10 2 phút để tinh chỉnh.
+   - **Đã làm 07/12 (chưa commit):**
+     - `configs/videos.yaml`: thêm v5–v10, thêm trường `split` cho mọi video (chuỗi = cả video; `[[tập, giây_đầu, giây_cuối], ...]` = chia theo khối thời gian). `src/gatecount/videos.py` đọc và kiểm tra (`Segment`, `split_at`, báo lỗi khi khối chồng nhau).
+     - **ROI:** Bảo kiểm tra thấy khung hình các video lệch nhau ít, sáng và trưa không khác, nên chỉ có **2 setup**: `D_1207_day` (v5, v6) và `E_1207_evening` (v9, v10, v7, v8). Frame tham chiếu chọn theo minimax: frame có độ lệch lớn nhất tới mọi frame mẫu trong nhóm là nhỏ nhất (v5 @ 540 s, v9 @ 300 s). Camera trôi tới khoảng ±160 px theo chiều dọc (v6), có lúc đổi zoom (v8). `check_roi.py --every 15` trên cả 6 video: **147/147 frame khớp được**, inlier thấp nhất 46 (v6, ngưỡng 40), lệch nền giảm từ 40–60 xuống 15–32. Ảnh phủ: `work/roi_check_1207/<id>_roi.jpg`. ✅ Đã dùng để trích frame (07/12).
+     - `scripts/extract_frames.py`: thêm `--split` (chỉ đọc video và khối thời gian của tập đó; vùng đệm không đọc), `--quota v9=70 v6=50`, và cột `split` trong manifest.
+     - **Pipeline gộp nhãn đã vào repo:** `src/gatecount/labelfuse.py` (hàm thuần), `scripts/coco_detect.py`, `scripts/fuse_labels.py`, `scripts/build_roboflow_zip.py`. Đã sửa lỗi lấy id bằng `name[:2]` (`v10` bị hiểu thành `v1`); setup lấy từ cột `roi_setup` của manifest; tên Roboflow đổi mọi dấu `.` trong tên thành `-`. **Kiểm tra hồi quy:** chạy lại trên 300 frame cũ ra giống hệt bản v2 đã upload (293/293 ảnh). Thêm `tests/test_labelfuse.py`; toàn bộ pytest đạt.
+   - ✅ **Đã xong 07/12 (qua `/goal`, đặc tả `work/goal_1207.md`, báo cáo chi tiết `work/gate_frames_1207/REPORT.md`):**
+     - Bảo duyệt ROI bằng cách giao goal ("kế hoạch đã ổn").
+     - Trích frame đúng quota: train 180 (v5 50, v7 65, v8 65), val 85 (v10 60, v5 25), test 120 (v9 70, v6 50). Đăng ký ảnh gần như 100% ok; v5 không có frame nào trong vùng đệm 420–480 s.
+     - Nhãn khởi đầu: Auto Label GPT-6.2 Sol với 9 ảnh mẫu (7 ảnh nhóm sửa tay + 2 ảnh có xe đạp), gộp với YOLO11x 1280 + 1920 bằng `fuse_labels.py`, thêm luật `--frag-bicycle 0.2` (xe đạp chỉ còn một bánh). Luật này mặc định tắt, kiểm tra hồi quy trên 300 frame cũ vẫn giống hệt.
+     - **Trên Roboflow:**
+       - **train** 180 ảnh trong Dataset (motorbike 2 009, person 4 156, bicycle 50);
+       - **val** 85 ảnh trong job `VAL-1207 duyệt 100% (v5 phút 8-10 + v10 tối)` (1 498 / 4 079 / 43);
+       - **test** 120 ảnh trong job `TEST-1207 duyệt 100% (v6 trưa + v9 cao điểm)` (1 718 / 5 101 / 59).
+       
+       Val/test không thuộc Dataset cho tới khi được Approve. Đúng split, đúng tag (`<tập>-1207`, `video-1207`). Đã tải lại để đối chiếu: số box từng ảnh khớp file local. 300 ảnh cũ không đổi (3 942 / 7 874 / 23).
+     - Độ đông trung bình mỗi frame: v9 19,5 xe máy và 57,7 người; v10 24,1 và 66,1; v7 21,5 và 40,8; v6 7,0 và 21,3; v8 6,9 và 17,8; v5 khoảng 3 và 6.
+   - **Việc tiếp theo:**
+     1. **Nhóm duyệt:** test 100% → val 100% → train (`v7_`, `v8_` rồi `v5_`). Kiểm kỹ mọi box `bicycle` (tỉ lệ 0.2–0.3 hay là một bánh) và mảnh xe đỗ ở mép ROI. Xem `docs/labeling_guide.md` mục 5.
+     2. Sau khi duyệt: export YOLOv8 (không preprocessing, không augmentation), viết `scripts/build_gate_dataset.py` (bước D), train exp02a (chỉ train cũ) và exp02b (train cũ + 1207).
+     3. Video 07/12 chưa lên Drive (Drive còn 5,7 GB, video khoảng 5 GB): Bảo quyết đưa cả 6 video, chỉ v6/v9/v10 (khoảng 2,5 GB), hay nén 720p.
+     4. Trên Roboflow còn vài job rỗng hoặc phụ (`*-1207 - Auto Label`, `test-1207-fused`, `test-1207 - duyệt 100%`): xóa trên web nếu muốn, mình không tự xóa.
+     5. Bước F: camera trôi nhiều, nên **vạch đếm phải dời theo H từng frame** giống ROI.
+8. **gate_v1 và exp02–05 (08/12).** Nhóm đã duyệt xong nhãn và export Roboflow version 1 vào `dataset_roboflow/` (bản zip cũng có trên Drive). Bảo chốt: train **YOLOv8s và YOLO26s, mỗi model cả from scratch lẫn từ COCO**, ở **imgsz 960**, **Kaggle là nơi train chính**, Colab dự phòng.
+   - ✅ **gate_v1** (`scripts/build_gate_dataset.py`, `docs/dataset_gate_v1.md`): train 480 / val 85 / test 120 ảnh. Instance: person 12 030 / 4 079 / 5 101, motorbike 5 951 / 1 498 / 1 718, bicycle 73 / 43 / 59. Tập của từng ảnh được tính lại từ `videos.yaml` và khớp 685/685 với cách chia của Roboflow. Lớp được ánh xạ theo tên về `0 person, 1 bicycle, 2 motorbike` (`configs/data/gate_classes.yaml` giờ là 3 lớp; bộ 5 lớp cũ chuyển sang `gate_classes_legacy5.yaml`, chỉ `prelabel.py` còn dùng). Zip ở Drive `datasets/gate_v1.zip`, md5 `271b7576…89da9`.
+   - ✅ **Đánh số lại thí nghiệm** (thay cho exp02a/b và exp03 cũ): exp02 v8s COCO, exp03 26s COCO, exp04 v8s scratch, exp05 26s scratch. Khối `train` của 4 config giống hệt nhau (200 epoch, patience 50, AdamW lr0 0.001429, batch 16, imgsz 960). Thiết kế và lý do: `docs/exp02_05_design.md`.
+   - ✅ **Code:**
+     - `train.py`: thêm `--auto` (train / resume / chỉ đánh giá test / bỏ qua) và `--device`; kiểm tra init scratch/coco; tự đánh giá test sau khi train (`test_metrics.json`); đọc dataset đã giải nén dưới `/kaggle/input`.
+     - `scripts/run_queues.py`: 2 hàng đợi song song, mỗi GPU một hàng; nối tiếp run từ output của version Kaggle trước.
+     - `scripts/eval_test.py`: Baseline 0 COCO zero-shot và bảng tổng hợp `exports/tables/gate_v1_test.md`.
+     - `paths.yaml` thêm khối `kaggle`.
+     - `notebooks/kaggle_train.ipynb` (sinh bởi `make_kaggle_notebook.py`); notebook Colab chuyển sang gate_v1.
+   - ✅ **Đã kiểm tra trên CPU local** (mini dataset, imgsz 320): cả 4 config chạy thông; resume sau khi bị ngắt; giả lập một version Kaggle mới nối tiếp run dở; hai hàng đợi song song (giả lập bắt được lỗi hai tiến trình cùng chuẩn bị dataset, đã sửa); Baseline 0; bảng tổng hợp. Pytest 90/90.
+   - **Việc tiếp theo:**
+     1. 👥 Bảo làm trên Kaggle: tạo dataset Private `gate-v1` từ `gate_v1.zip`; import notebook; chọn GPU T4 x2 và bật Internet; chạy `RUN_SMOKE = True` để đo s/epoch, **báo lại con số**; sau đó `RUN_SMOKE = False` rồi Save & Run All (Commit).
+     2. Nếu smoke cho thấy hơn khoảng 30 s/epoch ở 480 ảnh: giảm `epochs` cho **cả 4 config** (ví dụ 150).
+     3. Bảo tải `DL-traffic_kaggle_output.zip`, giải nén vào `G:/My Drive/`. Claude đọc `runs/`, điền EXPERIMENTS.md, làm error analysis (bước E).
 
 ---
 
@@ -15,14 +127,15 @@
 | Dataset thử `public_v0` (4 lớp phương tiện) | ✅ Zip trên Drive |
 | Baseline 0: COCO YOLO11s chưa fine-tune | ✅ Chỉ định tính trên video 3 |
 | **exp01:** fine-tune YOLO11s trên public_v0 | ✅ mAP50 0.871 trên val công khai. Đã chạy trên video 1 và 3, đã phân tích (`docs/exp01_analysis.md`) |
-| Frame cổng trường có nhãn (tập test thật) | ❌ **Chưa có.** Đây là việc ưu tiên số 1 (mục 6, bước A–C) |
-| Bước A: trích frame | ✅ 300 frame, ROI bám theo camera. Bảo đã duyệt ROI (02/12). Zip nằm ở Drive `datasets/gate_frames_v1.zip` (102 MB, đã kiểm tra md5) |
-| Bước B: gán nhãn sẵn | ✅ Đã chạy trên CPU local (02/12). Drive `datasets/gate_frames_v1_prelabeled.zip`: 300 ảnh, 300 file nhãn, trung bình 23.3 box/frame. Preview ở `exports/prelabel_previews/`. Tiếp theo là bước C (hướng dẫn gán nhãn, upload Roboflow) |
+| Frame cổng trường có nhãn | 🟡 **Tập train:** 300 frame (`gate_frames_v1.zip`), nhóm đang gán trên Roboflow (06/12). **Tập val/test:** chờ video quay 07/12 |
+| Bước A: trích frame | ✅ 300 frame, ROI bám theo camera. Bảo đã duyệt ROI (02/12). Zip nằm ở Drive `datasets/gate_frames_v1.zip` (102 MB, đã kiểm tra md5). Theo mục 0, cả 300 frame là **tập train** |
+| Bước C: hướng dẫn gán nhãn | 🟡 `docs/labeling_guide.md` và trang cho nhóm https://claude.ai/artifact/CYwopcMXAMD6ydpAbUYXGQ (06/12). **Đã lỗi thời** sau mục 0 (vẫn ghi 5 lớp, 4 gói, v4 là test); phần quy ước box vẫn đúng |
+| Bước B: gán nhãn sẵn | ✅ Đã chạy trên CPU local (02/12), nhưng **không dùng nữa**: Bảo dùng pre-label của Roboflow (mục 0). Zip vẫn ở Drive `datasets/gate_frames_v1_prelabeled.zip`; số thống kê vẫn dùng được cho báo cáo |
 | **Camera bị trôi** (phát hiện 02/12) | ✅ Đã xử lý bằng ORB + homography (`src/gatecount/stabilize.py`): 498/498 ứng viên khớp được, độ lệch nền giảm khoảng 60% (mục 4a) |
 | Lớp `person` | ❌ Chưa có trong model fine-tune |
 | Logic đếm qua vạch | ❌ Chưa viết |
 | Đếm tay ground truth | ❌ Chưa làm |
-| Video quay thêm giờ cao điểm | ❓ Nhóm đã đồng ý quay thêm, chưa rõ đã quay chưa |
+| Video quay thêm giờ cao điểm | 🟡 **Quay ngày 07/12**, dùng làm val và test (mục 0, mục 8) |
 
 **Kết luận từ exp01** (chi tiết ở `docs/exp01_analysis.md`):
 - Fine-tune trên dữ liệu công khai giúp phát hiện **gấp khoảng 2 lần số xe máy** so với COCO trên video cổng, track dài gấp đôi, và box đã bao luôn người lái.
@@ -39,14 +152,17 @@
 | Vấn đề | Quyết định | Nguồn |
 |---|---|---|
 | Hạn nộp | 14/12/2026 | Bảo, 02/12 |
-| Lớp nhãn chính thức | `0 person, 1 bicycle, 2 motorbike, 3 car, 4 large_vehicle`. `large_vehicle` gộp bus, coach/van 16 chỗ, truck và container. Có thể gộp hoặc tách lại theo confusion matrix. | 02/12 |
+| Lớp nhãn chính thức | **`0 person, 1 bicycle, 2 motorbike`** (đổi ngày 06/12, trước đó là 5 lớp có `car`, `large_vehicle`). Ô tô trong ROI không gán nhãn. Có thể gộp `bicycle` vào `motorbike` nếu AP quá thấp. | Bảo, 06/12 |
+| Dữ liệu train | **Chỉ cảnh cổng trường**, bỏ `public_v0`. exp01 giữ làm baseline cho báo cáo. | Bảo, 06/12 |
+| Chia tập | train = 4 video cũ (300 frame); val và test = video quay 07/12, chia theo buổi. Video 07/12 không vào train. | Bảo, 06/12 |
+| Công cụ gán nhãn | Roboflow **Core** (dự án private), dùng pre-label của Roboflow, nhóm kiểm tra lại. Không dùng nhãn sẵn của `prelabel.py`. | Bảo, 06/12 |
 | Có đếm người đi bộ | **Có** (lớp `person`) | Bảo, 02/12 |
 | Người lái xe máy | **Chọn cách đơn giản nhất:** box `motorbike` bao luôn người lái, người lái không gán `person` (giống IT và SoICT). Không viết logic tách hoặc gộp riêng, trừ khi gây lỗi đếm rõ ràng. | Bảo, 02/12 |
 | Nơi chạy việc nặng | **Train, chạy video dài và gán nhãn tự động bằng model lớn đều chạy trên Colab.** Máy local chỉ viết code, kiểm tra dữ liệu, chạy thử rất nhỏ. | Bảo, 02/12 |
 | Video quay thêm | Nhóm quay thêm giờ cao điểm, cùng góc máy (hướng dẫn ở mục 8) | Bảo, 02/12 |
-| Gán nhãn frame cổng trường | **Đồng ý:** khoảng 300 frame, gán nhãn sẵn tự động rồi nhóm sửa trên **Roboflow** (bản free). Chưa rõ ai sửa nhãn. | Bảo, 02/12 |
+| Gán nhãn frame cổng trường | ~~Khoảng 300 frame, nhãn sẵn của `prelabel.py`, Roboflow bản free~~ → thay bằng dòng "Công cụ gán nhãn" ở trên. | Bảo, 02/12 |
 | Vùng gán nhãn | **Chỉ trong ROI cổng.** Phần ngoài ROI tô đen ở cả lúc train lẫn suy luận. ROI cũng là kỹ thuật tiền xử lý phải chứng minh bằng số liệu (bước H). | Bảo, 02/12 |
-| Video quay thêm (trạng thái) | **Sắp quay**, chưa có file. Làm trước trên 4 video cũ, chừa chỗ thêm video mới. | Bảo, 02/12 |
+| Video quay thêm (trạng thái) | **Quay ngày 07/12.** Toàn bộ dùng cho val và test. | Bảo, 06/12 |
 | Dataset người riêng (CrowdHuman, VisDrone…) | Không làm ngay. Chỉ thêm như một thí nghiệm riêng nếu AP của `person` thấp. Nếu thêm thì phải gán nhãn tự động các lớp còn thiếu, nếu không chúng thành mẫu âm. | 02/12 |
 
 ---
@@ -61,7 +177,12 @@ Colab (T4) ── notebooks/colab_train.ipynb ◄─┘
    │ ghi runs/, exports/
    ▼
 Google Drive "My Drive/DL-traffic"  ⇄  máy local G:\My Drive\DL-traffic (Drive for desktop, ổ G:)
-   datasets/public_v0.zip   videos/video 1..4   runs/<run>/   exports/track/<run>/
+   datasets/public_v0.zip, gate_v1.zip   videos/video 1..4   runs/<run>/   exports/track/<run>/
+
+Kaggle (T4 x2, nơi train chính từ 08/12) ── notebooks/kaggle_train.ipynb (git clone repo public)
+   input: dataset Private gate-v1 (+ Notebook Output của version trước để nối tiếp)
+   output: /kaggle/working/DL-traffic/{runs,exports} + DL-traffic_kaggle_output.zip
+   → Bảo tải zip về, giải nén vào G:\My Drive\ → Claude đọc runs/ như với Colab
 ```
 
 **Môi trường local:**
@@ -248,9 +369,7 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 
 **Phát hiện cho báo cáo:**
 - **Trong ROI cổng gần như không có ô tô hay xe lớn**: ô tô chỉ chạy ngoài đường phố, vùng đã bị loại khỏi ROI. Tập test cổng vì vậy sẽ **không đo được AP của `car` và `large_vehicle`**.
-- Đây là chất liệu trực tiếp cho câu hỏi của cô về thiết kế tập nhãn khi phân phối bị lệch. Có hai hướng, chốt ở bước D:
-  - giữ 2 lớp này, chỉ học từ dữ liệu công khai, và nói rõ giới hạn trong báo cáo;
-  - hoặc gộp thành một lớp `vehicle_other`.
+- Đây là chất liệu trực tiếp cho câu hỏi của cô về thiết kế tập nhãn khi phân phối bị lệch. **Đã chốt 06/12: bỏ 2 lớp này** (mục 0). Hai hướng đã cân nhắc nhưng không chọn: giữ 2 lớp và học từ dữ liệu công khai; gộp thành `vehicle_other`.
 - Lỗi điển hình của nhãn tự động, nhóm cần sửa:
   - box `motorbike` nằm trên người đi bộ, khi IoU với box `person` dưới 0.7 nên luật không bắt được;
   - người lái còn sót box `person`, chủ yếu ở cụm xe sau gốc cây;
@@ -281,7 +400,25 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 - Thêm ô Colab vào `make_colab_notebook.py`. Output: nhãn YOLO dạng txt, zip cùng ảnh lên Drive.
 - Xong khi: có `gate_frames_prelabeled.zip` trên Drive.
 
-### C. Hướng dẫn gán nhãn cho nhóm (🖥 viết, 👥 sửa nhãn, ngày 03–05/12)
+### C. Hướng dẫn gán nhãn cho nhóm. 🟡 Viết xong 06/12, nhưng phần lớp, chia gói và tập val/test đã lỗi thời theo mục 0
+**Đã làm (06/12):**
+- `docs/labeling_guide.md` (bản gốc trong repo) và ảnh ví dụ ở `docs/figures/labeling/`.
+- Trang cho nhóm: https://claude.ai/artifact/CYwopcMXAMD6ydpAbUYXGQ. Mã nguồn trang ở `work/labeling_page/`, không commit.
+- **Quy ước đã chốt trong hướng dẫn:**
+  - người trên xe máy hoặc xe đạp không có box `person`;
+  - người dắt xe gán `person` cộng một box xe riêng;
+  - xe điện phân lớp theo hình dáng;
+  - box bao phần nhìn thấy; bỏ vật bị che hơn khoảng 70%, phần thấy trong ROI dưới 1/3, hoặc cạnh dưới 15 px.
+- **Chia việc thành 4 gói cân khối lượng:**
+  - gói 1: v4 (117 frame, 1 006 box);
+  - gói 2: v2 + v1 (74 frame, 1 791 box);
+  - gói 3: v3 trước giây 99 (56 frame, 2 094 box);
+  - gói 4: v3 từ giây 99 (53 frame, 2 099 box).
+  - Gói 1 và 2 làm trước vì là tập val và test.
+- **Export Roboflow:** không preprocessing, không augmentation, định dạng YOLOv8, lưu thành Drive `datasets/gate_frames_v1_labeled.zip`. Không dùng cách chia ngẫu nhiên của Roboflow.
+- ⚠ **Riêng tư:** bản free của Roboflow có thể bắt buộc dự án public, mà ảnh có mặt học sinh. Hướng dẫn bảo nhóm kiểm tra trước khi upload; nếu bắt buộc public thì cân nhắc dùng CVAT.
+
+**Mô tả gốc:**
 - Viết `docs/labeling_guide.md`:
   - Định nghĩa 5 lớp, quy ước người lái, xe đỗ vẫn gán nhãn.
   - Kích thước tối thiểu (ví dụ ≥ 12 px).
@@ -291,24 +428,26 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 - Mỗi người sửa một video. Thời gian ước tính 30–60 giây mỗi frame.
 - Xong khi: export YOLO về Drive.
 
-### D. Dựng `gate_v1` (🖥 + ☁, ngày 05–06/12)
-- Tạo `configs/classmap/gate_v1.yaml` với 5 lớp (thêm `person` vào đầu; ánh xạ lại IT, SoICT, COCO).
-- Viết `scripts/pseudo_label_person.py` (☁): chạy `yolo11x` COCO trên ảnh public_v0 để **bổ sung box person** (bỏ người lái theo quy tắc IoA ở bước B). Lý do: nếu không bổ sung, người đi bộ trong ảnh công khai sẽ thành mẫu âm cho lớp person.
+### D0. Video 07/12: trích frame train, val, test. ✅ Xong 07/12, đã lên Roboflow với nhãn khởi đầu; chờ nhóm duyệt
+- Chi tiết và lệnh chạy: mục 0.7.
+
+### D. Dựng `gate_v1` (🖥, sau khi có nhãn)
+- Input: export YOLOv8 từ Roboflow (một hoặc hai zip trên Drive `datasets/`).
 - Viết `scripts/build_gate_dataset.py`:
-  - **Chia frame cổng theo video hoặc khối thời gian, không theo frame** (đề xuất, chốt sau khi biết có video mới không):
-    - train: video 1 + video 3 (+ phần lớn video mới);
-    - val: video 2 + 60 giây đầu của video 4;
-    - test: phần còn lại của video 4, cách đoạn val ít nhất 10 giây (+ một đoạn video mới).
-    - Val và test **chỉ chứa cảnh cổng**.
-  - Train = public_v0 (đã thêm person) + frame cổng của tập train **lặp lại 5 lần** (vì frame cổng chỉ chiếm phần rất nhỏ). Thêm khoảng 5% ảnh nền.
-  - Ghi `docs/dataset_gate_v1.md`: thành phần, cách chia, thống kê instance theo lớp.
+  - **Ánh xạ lớp theo tên** về `0 person, 1 bicycle, 2 motorbike` (Roboflow export theo thứ tự chữ cái). Báo lỗi nếu gặp lớp lạ.
+  - Bỏ đuôi `.rf.xxxx` trong tên file, ghép lại với `manifest.csv` để biết video và giây của từng frame.
+  - **Chia theo `configs/videos.yaml`** (trường `split`, dùng `VideoEntry.split_at(t_sec)` với giây lấy từ manifest; v5 chia theo khối thời gian). Không dùng cách chia của Roboflow.
+  - Kiểm tra: mọi ảnh đều có file nhãn (ảnh không có vật thì file rỗng), tọa độ hợp lệ, không có ảnh trùng giữa các tập.
+  - Ghi `docs/dataset_gate_v1.md`: thành phần, cách chia, thống kê **instance theo lớp** và theo tập, kích thước box.
 - Xong khi: có `gate_v1.zip` trên Drive và tài liệu thống kê.
 
-### E. exp02 và đánh giá trên tập test cổng (☁, ngày 06–07/12)
-- Tạo `configs/experiments/exp02.yaml`: YOLO11s 640 trên gate_v1, tham số giống exp01, `name: exp02_y11s_640_gatev1`.
+### E. exp02 và đánh giá trên tập test cổng (☁ hoặc Kaggle, ngày 09–10/12)
+- Tạo `configs/experiments/exp02.yaml`: YOLO11s 640, fine-tune từ COCO trên gate_v1, `name: exp02_y11s_640_gatev1`.
+  - Tập train chỉ khoảng 300 ảnh: giữ augmentation mặc định, đặt `patience`, theo dõi overfit trên val. Mỗi epoch rất ngắn, nên có thể chạy nhiều epoch hơn exp01.
+  - Nếu không có GPU: dataset nhỏ nên **có thể train trên CPU local** (chưa đo; chạy `--smoke` để ước lượng thời gian trước).
 - Viết `scripts/eval_gate.py`: chạy val trên **tập test cổng** cho 3 model:
-  - COCO zero-shot (ánh xạ lớp COCO);
-  - exp01 (chỉ tính 4 lớp chung, ghi rõ lớp person không có);
+  - COCO zero-shot (ánh xạ person, bicycle, motorcycle). Ghi rõ: box `motorcycle` của COCO không bao người lái, nên AP thấp một phần do lệch quy ước;
+  - exp01 (chỉ tính `bicycle`, `motorbike`; không có `person`);
   - exp02.
   Xuất bảng AP theo lớp và confusion matrix.
 - 🎓 Đây là bảng định lượng chính cho báo cáo. Nó trả lời: domain gap, tác dụng của fine-tune, ảnh hưởng của việc thêm lớp `person`.
@@ -320,6 +459,8 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
   - **Bỏ phiếu lớp theo cả track**, có trọng số theo conf.
   - **Chỉ đếm track đã tồn tại ít nhất k frame.**
   - Mỗi track chỉ đếm một lần cho mỗi chiều.
+  - **Camera trôi** (video 07/12 tới khoảng ±160 px): vạch đếm khai báo trong hệ tọa độ frame tham chiếu của setup, mỗi frame dời theo H (`gatecount.stabilize`) giống ROI, nếu không vạch sẽ trượt khỏi cổng.
+  - **Người lái hay người đi bộ (quy ước COCO, mục 0):** với mỗi track `person`, tính tỉ lệ frame mà box người "ngồi trên" box một xe (chân người nằm trong box xe, phần lớn box người chồng lên xe) và luôn là **cùng một track xe**. Tỉ lệ ≥ 0.5 thì là người lái: không cộng vào số người đi bộ, cộng vào "số người trên xe". Đếm xe theo track xe.
 - Viết `scripts/count.py`: đọc CSV từ `track_video.py` (không cần chạy lại model) cùng `configs/counting/gate.yaml` (tọa độ vạch theo pixel 1920x1080, ROI dạng đa giác, k, conf tối thiểu). Xuất số đếm vào/ra theo lớp và theo khung thời gian.
 - Thêm tùy chọn vẽ vạch và số đếm lên video. Có thể tích hợp vào `track_video.py` hoặc tách script riêng.
 - Viết unit test cho các trường hợp: đi qua vạch, đứng trên vạch, đi qua rồi quay lại, track ngắn.
@@ -336,12 +477,16 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 - Thêm thí nghiệm frame stride (1, 2, 4) để đánh đổi tốc độ và sai số đếm.
 
 ### I. Đếm tay ground truth và tinh chỉnh (👥 + 🖥, ngày 09/12)
-- 👥 Đếm tay 2–3 đoạn, mỗi đoạn 1–2 phút, lấy từ phần test (video 4, video mới). Đếm theo lớp và theo chiều. Nên có 2 người đếm cùng một đoạn để kiểm chéo.
+- 👥 Đếm tay 2–3 đoạn, mỗi đoạn 1–2 phút, lấy từ **video test ngày 07/12**. Đếm theo lớp và theo chiều. Nên có 2 người đếm cùng một đoạn để kiểm chéo.
 - Viết `scripts/tune_counting.py`: quét lưới conf × IoU (NMS) × k × vị trí vạch, chọn theo **MAE đếm**, không chọn theo mAP.
 - Xong khi: có bảng sai số đếm trước và sau khi tinh chỉnh.
 
-### J. exp03: so sánh phiên bản YOLO (☁, ngày 08–10/12, nếu còn quota)
-- Chỉ đổi một yếu tố so với exp02: YOLO26s hoặc YOLOv8s (cùng cỡ s), hoặc `imgsz` 960 nếu lỗi chủ yếu là vật nhỏ.
+### J. exp03: một thí nghiệm thêm (☁, ngày 10–11/12, nếu còn thời gian)
+- Chỉ đổi một yếu tố so với exp02. Các lựa chọn, theo thứ tự ưu tiên:
+  - YOLO26s hoặc YOLOv8s (cùng cỡ s), hoặc `imgsz` 960 nếu lỗi chủ yếu là vật nhỏ;
+  - train = cổng + `public_v0` (trả lời câu "dữ liệu công khai có giúp không"; cần ánh xạ public_v0 về 3 lớp và bổ sung `person`, tốn công);
+  - lấy 2 frame/giây ở đoạn đông trong tập train (trả lời câu "chọn khung hình quan trọng");
+  - thêm video của một ngày quay khác vào train.
 - Phương án rẻ hơn cho phần so sánh kiến trúc: chạy zero-shot v8s, 11s và 26s COCO trên tập test cổng (không tốn quota train).
 
 ### K. Phân tích giao thông và demo (ngày 10–11/12)
@@ -366,8 +511,8 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 |---|---|---|
 | Có chọn khung hình "quan trọng" không? | Có. Lúc gán nhãn: chọn frame theo mật độ và độ khác biệt (bước A). Lúc suy luận: thử frame stride (bước H). | Manifest frame đã chọn, bảng stride |
 | Vật lúc đầu nhỏ và mờ, vài frame sau mới rõ? | Tracking giữ ID qua các frame; bỏ phiếu lớp có trọng số theo cả track; chỉ đếm track đủ k frame; đặt vạch ở vùng vật đã đủ lớn; thử `imgsz` 960. | Error analysis nhóm "vật nhỏ", bước I |
-| Thiết kế tập nhãn khi phân phối lệch? | Thống kê instance theo lớp (bicycle chỉ chiếm khoảng 1%, AP thấp nhất, 25% nhầm thành xe máy). Gộp xe lớn. Lặp lại frame cổng trong tập train. Gán nhãn tự động để bổ sung nhãn thiếu. Val/test chỉ dùng cảnh cổng. | `docs/dataset_public_v0.md`, `docs/exp01_analysis.md` |
-| Thêm hoặc xóa một lớp ảnh hưởng thế nào? | **Đã có bằng chứng:** exp01 không có `person` nên nhận người đi bộ thành motorbike. exp02 có `person` sẽ cho số liệu so sánh. Lớp thiếu nhãn biến thành mẫu âm. | Hình `docs/figures/exp01_*`, bảng ở bước E |
+| Thiết kế tập nhãn khi phân phối lệch? | Thống kê instance theo lớp (public_v0: bicycle chỉ khoảng 1%, AP thấp nhất, 25% nhầm thành xe máy). exp01 cho thấy dữ liệu công khai (nhìn từ trên cao, ngã tư) lệch xa cảnh cổng, nên chuyển sang train hoàn toàn bằng cảnh cổng. Chia tập theo ngày quay để tránh rò rỉ (xe đỗ). | `docs/dataset_public_v0.md`, `docs/exp01_analysis.md`, `docs/dataset_gate_v1.md` |
+| Thêm hoặc xóa một lớp ảnh hưởng thế nào? | **Thêm:** exp01 không có `person` nên nhận người đi bộ thành motorbike; exp02 có `person` cho số liệu so sánh. **Xóa:** bỏ `car`, `large_vehicle` vì trong ROI gần như không có (0 và 1 box trên 300 frame); lớp không có mẫu thì không học và không đo được. Lớp thiếu nhãn biến thành mẫu âm. | Hình `docs/figures/exp01_*`, bảng ở bước E |
 
 ---
 
@@ -376,17 +521,22 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 - **Đúng vị trí và góc như 4 video cũ**, dùng chân máy, không zoom, không cầm tay.
 - **Siết chặt chân máy và không chạm vào máy trong lúc quay.** v3 và v4 bị trôi khung tới khoảng 180 px (mục 4a). Quay xong, xem nhanh: nhà bảo vệ ở đầu và cuối video phải nằm cùng một chỗ.
 - Quay các khung giờ khoảng 6:30–7:15, 11:15–11:45, 16:30–17:15, thêm một khung thấp điểm. Mỗi đoạn 10–15 phút.
+- **Tắt chống rung điện tử** của điện thoại (có thể là một nguyên nhân làm khung hình trôi).
 - **1080p, 30 fps** là đủ.
 - Ghi giờ bắt đầu chính xác, ngày và thời tiết vào `videos/recording_log.csv`. Đặt tên file `gate_YYYYMMDD_HHMM.mp4`.
+- **Ngày 07/12 (val và test):** quay ít nhất 2–3 buổi. Đề xuất buổi sáng làm val, buổi trưa và chiều làm test. Video test cần đủ dài (10–15 phút), vì ngoài frame có nhãn còn dùng để đếm tay ground truth (bước I).
 - Upload lên Drive `My Drive/DL-traffic/videos/`.
 
 ---
 
 ## 9. Việc còn treo và câu hỏi cần hỏi Bảo ở đầu phiên mới
 
-1. ~~Gán nhãn 300 frame?~~ **Đã chốt 02/12:** đồng ý, dùng Roboflow. *Còn hỏi:* ai sửa nhãn?
+0. **Repo GitHub đang public, nhưng ảnh trong `docs/figures/` có học sinh** (ảnh ROI, camera trôi, hình exp01; ảnh cắt cận mặt ở `docs/figures/labeling/` chưa commit). Lần commit ngày 06/12 bị chặn vì lý do này. Hai lựa chọn đã đưa cho Bảo, **chưa có trả lời**:
+   - để ảnh có người ngoài repo (trên Drive `exports/figures/`) và gỡ khỏi repo (lịch sử git vẫn còn, trừ khi viết lại lịch sử);
+   - hoặc Bảo chuyển repo sang private (Colab cần token để clone, notebook phải sửa thêm).
+1. ~~Gán nhãn 300 frame?~~ **Đã chốt 06/12:** Roboflow Core, pre-label của Roboflow, nhóm kiểm tra lại (mục 0).
 2. ~~Vùng gán nhãn?~~ **Đã chốt 02/12:** chỉ trong ROI, tô đen phần ngoài.
-3. ~~Đã quay thêm video chưa?~~ **02/12: sắp quay.** Hỏi lại khi có file.
+3. ~~Đã quay thêm video chưa?~~ **06/12: quay ngày 07/12.** Khi có file: hỏi video nào làm val, video nào làm test; máy có đặt đúng chỗ cũ không.
 6. ~~Bù chuyển động camera?~~ **Đã làm 02/12** bằng ORB + homography (Bảo đồng ý làm ROI cho cả 4 video).
 7. ~~Duyệt ROI?~~ **Bảo đã duyệt 02/12.**
 4. **Thư mục `D:\Drive\DL-traffic`:** Bảo đã đồng ý xóa nhưng chưa xóa được vì Drive for desktop đang sao lưu nó. Bảo cần bỏ sao lưu trong *Drive for desktop → Preferences → My Computer*, sau đó Claude chuyển thư mục vào Recycle Bin. Cũng nên xóa bản sao lưu ở drive.google.com → Computers cho đỡ tốn quota (hiện chiếm khoảng 1,4 GB thừa).
@@ -394,12 +544,32 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 
 ---
 
+## 9b. Lịch đã trễ so với mục 6 (ghi ngày 06/12)
+
+Các mốc ngày ở mục 6 được viết ngày 02/12. Đến 06/12, mới xong bước A, B, C và đổi hướng theo mục 0.
+Lịch còn lại đề xuất (hạn nộp 14/12, viết lại ngày 06/12 theo mục 0):
+
+| Ngày | Việc |
+|---|---|
+| 06–08/12 | 👥 Nhóm gán nhãn 300 frame train trên Roboflow. 🖥 Song song: logic đếm qua vạch (F), giảm dung lượng video (G) |
+| 07/12 | 👥 Quay video val/test. 🖥 Tối: khai báo video, ROI nếu cần, trích frame val/test (D0) |
+| 08–09/12 | 👥 Gán nhãn frame val/test (**ưu tiên hơn phần train còn dở**: thiếu test thì không có số liệu báo cáo) |
+| 09/12 | Dựng gate_v1 (D), train exp02 (E). Cần GPU (Colab không cấp T4): chuẩn bị Kaggle, hoặc thử train trên CPU vì dataset nhỏ |
+| 10/12 | Đánh giá trên tập test cổng, error analysis (E); ROI và sai số đếm (H) |
+| 11/12 | Đếm tay ground truth và tinh chỉnh (I) |
+| 12/12 | Phân tích giao thông, demo (K) |
+| 13/12 | Báo cáo, slide (L) |
+
+**Cắt trước nếu trễ thêm:** exp03, CLAHE, dashboard (như mục 6). Nếu đến tối 09/12 nhãn train chưa xong hết: train exp02 với phần đã gán xong (ưu tiên v3 vì đông nhất), không chờ.
+
 ## 10. Rủi ro
 
 | Rủi ro | Dấu hiệu | Cách xử lý |
 |---|---|---|
-| Sửa nhãn cổng bị trễ | Tối 05/12 chưa xong 70% | Giảm còn khoảng 200 frame, ưu tiên val/test |
-| Gán nhãn tự động `person` sai nhiều | AP person trên test cổng thấp hơn COCO zero-shot | Tăng conf của nhãn tự động, hoặc chỉ học person từ frame cổng |
-| Không có video mới | Đến 06/12 chưa có file | Phân tích theo phút trên 4 video cũ, nói rõ giới hạn trong báo cáo |
+| Sửa nhãn cổng bị trễ | Tối 09/12 chưa xong | Ưu tiên val/test; train với phần đã gán xong |
+| Pre-label của Roboflow sai quy ước người lái | Có box `person` trên người ngồi xe, box xe không bao người | Kiểm tra vài frame đầu tiên trước khi gán hàng loạt; thống nhất cách sửa trong nhóm |
+| Tập train nhỏ (khoảng 300 ảnh, 2 ngày quay) | mAP train cao nhưng val thấp; val tụt sau vài epoch | Giữ augmentation, `patience`; exp03 thêm dữ liệu ngày khác hoặc public_v0 |
+| `bicycle` quá ít mẫu | AP bicycle rất thấp, nhầm sang motorbike | Ghi rõ trong báo cáo, hoặc gộp thành "xe hai bánh" |
+| Không có video mới | Đến 08/12 chưa có file | Quay về phương án chỉ dùng 4 video cũ: lấy v4 làm test, nói rõ rủi ro rò rỉ xe đỗ giữa v3 và v4 |
 | Hết quota Colab | Không được cấp GPU | Chuyển sang Kaggle; giảm epoch (từ epoch 30 trở đi exp01 gần như không tăng); bỏ exp03 |
 | Hết dung lượng Drive (15 GB) | Video output khoảng 800 MB mỗi file | Bước G; xóa video track không dùng nữa |
