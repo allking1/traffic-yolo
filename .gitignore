@@ -34,3 +34,6 @@ datasets/
 
 # Export Roboflow (dữ liệu có ảnh học sinh; bản dựng sạch là work/datasets/gate_v1, zip trên Drive)
 dataset_roboflow/
+
+# Output tải về từ Kaggle (runs, weights, ảnh dự đoán). Bản gốc nằm trên Drive.
+DL-traffic-kaggle-output/

@@ -115,7 +115,15 @@ Bảo chốt ngày 06/12, sau khi thảo luận ưu nhược điểm:
      1. 👥 Bảo làm trên Kaggle theo **`docs/kaggle_guide.md`**: tạo dataset Private `gate-v1` từ `gate_v1.zip`; import notebook; chọn GPU T4 x2 và bật Internet; chạy `RUN_SMOKE = True` để đo s/epoch, **báo lại khối `KET QUA SMOKE`**; sau đó `RUN_SMOKE = False` rồi Save & Run All (Commit).
         - ⚠ **Lần chạy đầu (08/12) lỗi ngay ô 1:** `(kh` → `_IncompleteInputError`. Ô trên Kaggle chỉ còn mảnh `(kh` của dòng chú thích tiếng Việt có dấu, trong khi file gốc vẫn chạy đúng trên IPython 9.19 / Python 3.13. **Đã sửa:** notebook Kaggle chỉ còn 3 ô code ASCII (có test chặn ký tự có dấu); logic chuyển vào `scripts/kaggle_run.py` (kiểm tra môi trường, nối tiếp run cũ, smoke kèm ước tính giờ, 2 hàng đợi, Baseline 0, nén output). Đã chạy thử cả hai mode trên CPU với giả lập Kaggle.
      2. Nếu smoke cho thấy hơn khoảng 30 s/epoch ở 480 ảnh: giảm `epochs` cho **cả 4 config** (ví dụ 150).
-     3. Bảo tải `DL-traffic_kaggle_output.zip`, giải nén vào `G:/My Drive/`. Claude đọc `runs/`, điền EXPERIMENTS.md, làm error analysis (bước E).
+     3. ~~Bảo tải output, Claude phân tích.~~ ✅ **Xong 08/12**:
+        - Output ở `DL-traffic-kaggle-output/` (local) và `G:/My Drive/DL-traffic/DL-traffic-kaggle-output/`.
+        - Phân tích ở **`docs/exp02_05_results.md`** (`scripts/analyze_test.py`, dữ liệu ở Drive `exports/analysis_gate_v1/`). EXPERIMENTS.md đã điền.
+        - Test mAP50-95: B0 0.33/0.35, **exp02 v8s COCO 0.544**, exp03 26s COCO 0.524, exp04 v8s scratch 0.431, exp05 26s scratch 0.417.
+        - Kết luận chính: fine-tune +0.17–0.21 (dồn vào cảnh tối và đông); COCO hơn scratch +0.10–0.12 (bicycle mất nhiều nhất); v8s và 26s hòa ở person/motorbike; 26s chậm hơn trên T4; ở conf chọn trên val, exp03 đếm theo ảnh sát nhất.
+     4. **Tiếp theo:**
+        - bước F/I (đếm qua vạch) với hai ứng viên exp02 và exp03, chọn bằng sai số đếm;
+        - thí nghiệm rẻ: gộp bicycle vào motorbike ("xe hai bánh", 1 run COCO khoảng 30 phút);
+        - nếu còn quota: exp02 ở imgsz 1280 cho người nhỏ.
 
 ---
 
