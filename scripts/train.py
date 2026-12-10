@@ -52,8 +52,24 @@ def find_extracted(search_root: Path, name: str) -> Path | None:
     return hits[0] if hits else None
 
 
-def prepare_dataset(name: str, drive: Path, work: Path, kaggle_input: Path | None = None) -> Path:
-    """Trả về đường dẫn data.yaml (tuyệt đối) của dataset đã chuẩn bị trong `work`."""
+def count_images(root: Path, entry: str) -> int:
+    """Số ảnh của một tập trong data yaml: thư mục ảnh (images/train) hoặc file danh sách (.txt, mỗi dòng một
+    ảnh, dạng ./images/train/x.jpg như ultralytics đọc). Với danh sách, kiểm tra luôn mọi ảnh có thật."""
+    p = root / entry
+    if p.is_file() and p.suffix == ".txt":
+        lines = [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        missing = [ln for ln in lines if not (root / ln).is_file()]
+        if missing:
+            raise SystemExit(f"[LỖI] {p.name}: {len(missing)} ảnh không tồn tại, ví dụ {missing[0]}")
+        return len(lines)
+    return sum(1 for _ in p.glob("*.jpg"))
+
+
+def prepare_dataset(name: str, drive: Path, work: Path, kaggle_input: Path | None = None,
+                    yaml_file: str = "data.yaml") -> Path:
+    """Trả về đường dẫn data yaml (tuyệt đối) của dataset đã chuẩn bị trong `work`.
+    yaml_file: file data yaml trong dataset (mặc định data.yaml; exp07 dùng data_ctrl480.yaml, cùng thư mục
+    ảnh nhưng train là một danh sách con). Bản tuyệt đối ghi ra <stem>_abs.yaml."""
     root = work / "datasets" / name
     if not (root / DONE_MARK).exists():
         zsrc = drive / "datasets" / f"{name}.zip"
@@ -82,19 +98,22 @@ def prepare_dataset(name: str, drive: Path, work: Path, kaggle_input: Path | Non
         if not (root / "data.yaml").is_file():
             raise SystemExit(f"[LỖI] Không có {name}/data.yaml — zip sai cấu trúc.")
         (root / DONE_MARK).touch()
-    cfg = yaml.safe_load((root / "data.yaml").read_text(encoding="utf-8"))
+    if not (root / yaml_file).is_file():
+        raise SystemExit(f"[LỖI] Dataset {name} không có {yaml_file} (bản dataset cũ? cần dựng lại).")
+    cfg = yaml.safe_load((root / yaml_file).read_text(encoding="utf-8"))
     cfg["path"] = str(root.resolve())
+    print(f"  {name}/{yaml_file}")
     for split in ("train", "val", "test"):
         if split not in cfg:
             if split == "test":
                 print("  test: (dataset không có tập test)")
                 continue
-            raise SystemExit(f"[LỖI] data.yaml của {name} thiếu khóa '{split}'")
-        n = sum(1 for _ in (root / cfg[split]).glob("*.jpg"))
-        print(f"  {split}: {n} ảnh")
+            raise SystemExit(f"[LỖI] {yaml_file} của {name} thiếu khóa '{split}'")
+        n = count_images(root, cfg[split])
+        print(f"  {split}: {n} ảnh ({cfg[split]})")
         if n == 0:
             raise SystemExit(f"[LỖI] Không có ảnh trong {root / cfg[split]}")
-    out = root / "data_abs.yaml"
+    out = root / f"{Path(yaml_file).stem}_abs.yaml"
     out.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return out
 
@@ -172,7 +191,8 @@ def main(argv: list[str] | None = None) -> None:
     project = p["drive"] / "runs"
     run_dir = project / name
     last = run_dir / "weights" / "last.pt"
-    ds = lambda: prepare_dataset(exp["data"], p["drive"], p["work"], p.get("kaggle_input"))  # noqa: E731
+    ds = lambda: prepare_dataset(exp["data"], p["drive"], p["work"], p.get("kaggle_input"),  # noqa: E731
+                                 exp.get("data_yaml", "data.yaml"))
 
     if args.auto:
         if not last.is_file():
@@ -225,7 +245,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.device is not None:
         train_kw["device"] = args.device
     if args.smoke:
-        n_train = sum(1 for _ in (data_yaml.parent / "images" / "train").glob("*.jpg"))
+        dcfg = yaml.safe_load(data_yaml.read_text(encoding="utf-8"))
+        n_train = count_images(Path(dcfg["path"]), dcfg["train"])
         train_kw.update(epochs=3, fraction=min(1.0, 100 / max(1, n_train)), patience=0, plots=False)
 
     from ultralytics import YOLO  # import muộn để lỗi cấu hình báo ngay

@@ -1,0 +1,24 @@
+# exp07 (đối chứng cho exp06): cùng 480 ảnh train như exp02 nhưng đa dạng như exp06, để tách tác dụng của
+# "dữ liệu đa dạng" khỏi "nhiều dữ liệu hơn":  exp02 vs exp07 = đa dạng;  exp07 vs exp06 = số lượng.
+# Train = train_ctrl480.txt: 260 ảnh cổng (lấy ngẫu nhiên seed 0, chia theo tỉ lệ từng video, từ 480 ảnh cổng
+# của exp02) + đúng 220 ảnh lối giữ xe của exp06. Val/test giống exp06. Là tập con train của exp06 nên không
+# thêm nguy cơ rò rỉ nào. Khối train giống hệt exp02.
+name: exp07_y8s_960_gatev2ctrl480_coco
+model: yolov8s.pt
+data: gate_v2
+data_yaml: data_ctrl480.yaml   # sinh bởi build_gate_dataset.py (write_lists)
+
+train:                   # GIỐNG HỆT exp02 (tests/test_experiments.py kiểm tra); truyền thẳng vào model.train()
+  epochs: 200            # cùng số epoch -> lịch LR (giảm tuyến tính theo tổng epoch) giống nhau giữa 4 run
+  patience: 50           # dừng sớm nếu mAP val không tăng sau 50 epoch (run COCO sẽ dừng sớm, run scratch cần lâu)
+  imgsz: 960             # box trung vị ~45-55 px, 10% nhỏ nhất ~30 px ở thang này (ở 640 chỉ còn ~20 px)
+  batch: 16              # T4 16 GB; nếu OOM, ultralytics 8.4 tự giảm batch ở epoch đầu
+  optimizer: AdamW       # đúng lựa chọn của 'auto' với ~30 iter/epoch (< 10k iter); ghi tường minh để
+  lr0: 0.001429          # YOLO26 không vô tình được MuSGD. lr0 = 0.002*5/(4+nc), công thức của 'auto'
+  momentum: 0.9          # 'auto' cũng đặt 0.9 cho AdamW (mặc định ultralytics là 0.937)
+  workers: 2             # Colab Free 2 CPU; Kaggle 4 CPU chia cho 2 hàng đợi
+  seed: 0
+  deterministic: true
+  cache: ram             # 685 ảnh ở 960 tốn ~1 GB RAM; đọc RAM nhanh hơn giải mã jpg mỗi epoch
+  plots: true
+  pretrained: true

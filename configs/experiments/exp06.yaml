@@ -1,0 +1,23 @@
+# exp06: YOLOv8s COCO fine-tune, giống hệt exp02, chỉ đổi DỮ LIỆU: gate_v2 (thêm 220 ảnh lối giữ xe vào train,
+# 70 ảnh vào val). Câu hỏi 2: thêm dữ liệu cảnh mới có giúp tổng quát hóa sang cảnh chưa thấy không.
+# Test chính: v12 (cổng góc cao, lệch gần) và v13+v14 (tầng hầm, lệch xa). Thiết kế: PLAN.md mục 0.9.
+# Chốt và commit TRƯỚC khi xem kết quả zero-shot trên v12/tầng hầm; epoch và conf chỉ chọn trên val.
+name: exp06_y8s_960_gatev2_coco
+model: yolov8s.pt
+data: gate_v2            # -> <drive>/datasets/gate_v2.zip (Kaggle: thư mục gate_v2/ trong /kaggle/input)
+data_yaml: data.yaml     # train 700 ảnh = 480 ảnh cổng của exp02 + 220 ảnh lối giữ xe (v11, v15)
+
+train:                   # GIỐNG HỆT exp02 (tests/test_experiments.py kiểm tra); truyền thẳng vào model.train()
+  epochs: 200            # cùng số epoch -> lịch LR (giảm tuyến tính theo tổng epoch) giống nhau giữa 4 run
+  patience: 50           # dừng sớm nếu mAP val không tăng sau 50 epoch (run COCO sẽ dừng sớm, run scratch cần lâu)
+  imgsz: 960             # box trung vị ~45-55 px, 10% nhỏ nhất ~30 px ở thang này (ở 640 chỉ còn ~20 px)
+  batch: 16              # T4 16 GB; nếu OOM, ultralytics 8.4 tự giảm batch ở epoch đầu
+  optimizer: AdamW       # đúng lựa chọn của 'auto' với ~30 iter/epoch (< 10k iter); ghi tường minh để
+  lr0: 0.001429          # YOLO26 không vô tình được MuSGD. lr0 = 0.002*5/(4+nc), công thức của 'auto'
+  momentum: 0.9          # 'auto' cũng đặt 0.9 cho AdamW (mặc định ultralytics là 0.937)
+  workers: 2             # Colab Free 2 CPU; Kaggle 4 CPU chia cho 2 hàng đợi
+  seed: 0
+  deterministic: true
+  cache: ram             # 685 ảnh ở 960 tốn ~1 GB RAM; đọc RAM nhanh hơn giải mã jpg mỗi epoch
+  plots: true
+  pretrained: true

@@ -156,12 +156,16 @@ Bảo chốt ngày 06/12, sau khi thảo luận ưu nhược điểm:
      - Gộp với luật mới **`--keep-head-cut`** (giữ đầu + vai người ngay dưới camera; mặc định tắt, hồi quy 07/12 giống hệt 385/385).
      - Ghi đè nhãn lên Roboflow. **Cả 490 ảnh vào 4 job duyệt 100%**: A lối giữ xe v11 + v16 (làm trước), B v15, C test v12, D test tầng hầm.
      - Đối chiếu: mẫu 25 ảnh khớp 100%; Dataset vẫn 685 ảnh cũ.
+   - ✅ **Đã làm 11/12:**
+     - Nhóm duyệt xong 4 job, Approve vào Dataset (1 175 ảnh); export Roboflow **version 2** → `dataset_roboflow_v2/`.
+     - **gate_v2** (`work/datasets/gate_v2`, Drive `datasets/gate_v2.zip`, md5 `8bf73345…a7c1`): train 700 / val 155 / test 320. Nhãn 685 ảnh cũ giống hệt gate_v1. Manifest có cột `scene`. Kèm danh sách `train_ctrl480.txt` (260 ảnh cổng, seed 0, chia theo tỉ lệ từng video, cộng 220 ảnh lối giữ xe) và `test_{gate,gatehigh,basement}.txt` cùng các `data_*.yaml`.
+     - Code: `configs/experiments/exp06.yaml`, `exp07.yaml` (khóa mới `data_yaml`); `kaggle_run.py --exps`; notebook Kaggle có `EXPS`. Hướng dẫn chạy: `docs/kaggle_guide.md` (Save & Run All (Commit)).
+     - Config exp06/07 commit **trước** khi xem bất kỳ kết quả nào trên v12 hay tầng hầm.
    - **Việc tiếp theo:**
-     1. 👥 Nhóm duyệt A → B → C → D.
-     2. Khi xong A: chấm zero-shot exp02 (câu 1).
-     3. Code gate_v2: `build_gate_dataset` theo cảnh; exp06/07; `kaggle_run --exps`; `eval_test --scenes`; `audit_labels`.
-     4. Export v2 → gate_v2 → Kaggle → phân tích câu 2.
-     5. Bước đếm (F/I) vẫn là ưu tiên cao nhất.
+     1. ☁ Bảo tạo dataset Kaggle Private `gate-v2`, chạy Commit exp06 + exp07 (khoảng 1 giờ), giải nén output vào `DL-traffic-kaggle-output-exp06_07/`.
+     2. 🖥 Code chấm theo cảnh (`eval_test --scenes`, bootstrap CI theo cặp, conf chọn trên val) và zero-shot exp02 theo video (câu 1); `audit_labels` tùy chọn.
+     3. Phân tích câu 2, viết `docs/exp06_07_results.md`, `docs/newscene_zeroshot.md`, `docs/dataset_gate_v2.md`, EXPERIMENTS.md.
+     4. Bước đếm (F/I) vẫn là ưu tiên cao nhất.
 
 ---
 

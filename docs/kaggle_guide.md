@@ -1,109 +1,107 @@
-# Hướng dẫn train exp02–exp05 trên Kaggle (từng bước)
+# Hướng dẫn train trên Kaggle (từng bước)
 
-Viết ngày 08/12/2026. Thứ cần train: 4 run YOLOv8s và YOLO26s, mỗi model một lần from scratch và một lần từ COCO, trên `gate_v1`, imgsz 960. Thiết kế thí nghiệm ở [`exp02_05_design.md`](exp02_05_design.md).
+- **Lần 2 (12/12/2026), đang dùng:** exp06 và exp07 trên `gate_v2`, chạy nền bằng **Save & Run All (Commit)**. Xem mục 1–8.
+- **Lần 1 (08/12/2026):** exp02–exp05 trên `gate_v1`. Phần riêng của lần đó nằm ở Phụ lục A.
 
 > Tên nút trên giao diện Kaggle có thể hơi khác so với ghi ở đây (Kaggle hay đổi giao diện), nhưng vị trí và ý nghĩa thì giống.
 
 ---
 
-## 0. Tổng quan: sẽ xảy ra những gì
+## 0. Tổng quan lần 2: sẽ xảy ra những gì
 
 ```
-Máy bạn: G:\My Drive\DL-traffic\datasets\gate_v1.zip
-   │  (1) upload một lần thành Dataset Private "gate-v1"
+Máy bạn: D:\traffic-yolo\work\datasets\gate_v2.zip   (bản giống hệt: G:\My Drive\DL-traffic\datasets\gate_v2.zip)
+   │  (1) upload một lần thành Dataset Private "gate-v2"
    ▼
-Kaggle Notebook (GPU T4 x2, Internet On)
-   ô 1: RUN_SMOKE = True/False
+Kaggle Notebook (GPU T4 x2, Internet On)  →  Save Version → Save & Run All (Commit), chạy nền
+   ô 1: EXPS = 'exp06,exp07', RUN_SMOKE = False
    ô 2: git clone repo + pip install        (code lấy từ GitHub, luôn là bản mới nhất)
-   ô 3: python scripts/kaggle_run.py        (toàn bộ logic nằm ở đây)
-          ├─ kiểm tra GPU / dataset / Internet
-          ├─ nối tiếp run của version trước (nếu có)
-          ├─ smoke:  đo s/epoch, ước tính tổng thời gian
-          └─ train:  GPU 0: exp02 → exp04 (YOLOv8s)   ┐ chạy song song
-                     GPU 1: exp03 → exp05 (YOLO26s)   ┘
-                     → Baseline 0 (COCO chưa fine-tune) → bảng tổng hợp → nén zip
-   │  (2) tải DL-traffic_kaggle_output.zip ở tab Output
+   ô 3: python scripts/kaggle_run.py --mode train --exps exp06,exp07
+          ├─ kiểm tra GPU / dataset gate_v2 / Internet
+          ├─ chuẩn bị dataset: data.yaml (exp06) và data_ctrl480.yaml (exp07)
+          ├─ GPU 0: exp06 (700 ảnh train)   ┐ chạy song song, khoảng 1 giờ
+          │  GPU 1: exp07 (480 ảnh train)   ┘
+          ├─ mỗi run tự đánh giá best.pt trên test gộp (320 ảnh), in bảng tóm tắt
+          └─ nén thành DL-traffic_kaggle_output.zip
+   │  (2) tải zip ở tab Output
    ▼
-Máy bạn: giải nén vào G:\My Drive\  →  Claude đọc G:\My Drive\DL-traffic\runs\
+Máy bạn: giải nén vào D:\traffic-yolo\DL-traffic-kaggle-output-exp06_07\  →  Claude chấm theo cảnh ở máy local
 ```
 
-**Thời gian bạn bỏ ra:** chuẩn bị khoảng 15 phút (chỉ một lần), smoke test khoảng 15 phút. Phần train thật chạy nền vài giờ, bạn có thể đóng trình duyệt.
+**Hai run và câu hỏi của chúng:**
+
+| Run | Train | Val (chọn epoch) | Ý nghĩa |
+|---|---|---|---|
+| exp06 | 700 ảnh = 480 ảnh cổng của exp02 + 220 ảnh lối giữ xe (v11, v15) | 155 ảnh = val cũ + v16 | exp06 so với exp02: thêm dữ liệu cảnh mới có giúp tổng quát hóa không |
+| exp07 | 480 ảnh = 260 ảnh cổng (ngẫu nhiên, seed 0, chia theo tỉ lệ từng video) + đúng 220 ảnh lối giữ xe đó | giống exp06 | exp07 so với exp02: tác dụng của *đa dạng* (cùng số ảnh); exp07 so với exp06: tác dụng của *số lượng* |
+
+- Khối `train` của exp06 và exp07 giống hệt exp02: YOLOv8s COCO, 200 epoch, patience 50, imgsz 960, batch 16, AdamW, seed 0. Test tự động kiểm tra điều này.
+- **Không cần smoke test lần này.** Pipeline đã chạy trên Kaggle ở lần 1. Code mới đã chạy thử trọn vẹn trên máy local (giả lập Kaggle, từ chính file `gate_v2.zip`). Nếu có lỗi, log báo ngay trong vài phút đầu (mục 6).
+- Tập test (v12 cổng góc cao, v13 + v14 tầng hầm, v6 + v9 cổng) **không tham gia** chọn epoch hay chọn tham số. Ngày mai Claude chấm riêng từng cảnh ở máy local.
 
 ---
 
-## 1. Lỗi `(kh ... _IncompleteInputError` lần trước: nguyên nhân và cách đã sửa
+## 1. Tạo Dataset `gate-v2` (một lần)
 
-Thông báo lỗi lần trước:
-
-```
-File "/tmp/ipykernel_49/2724375108.py", line 1
-    (kh
-       ^
-_IncompleteInputError: incomplete input
-```
-
-**Ý nghĩa:**
-- Python nhận được một ô có nội dung chỉ là `(kh`: một dấu ngoặc mở không bao giờ được đóng. Vì vậy nó báo "input chưa hoàn chỉnh" (incomplete input).
-- Mình đã tái hiện: chạy một ô chỉ chứa `(kh` thì IPython in ra đúng thông báo trên.
-
-**Nguyên nhân:**
-- Trong file notebook gốc, ô đầu là `RUN_SMOKE = True   # ... False: train thật (khi Save & Run All)`. Cụm `(khi` nằm trong **dòng chú thích tiếng Việt có dấu**.
-- Khi đưa lên Kaggle, nội dung ô bị cắt hỏng, chỉ còn đúng mảnh `(kh`.
-- File gốc không sai: mình đã chạy toàn bộ notebook cũ bằng IPython 9.19 + Python 3.13, mọi ô đều biên dịch và chạy đúng. Nhiều khả năng lỗi do ký tự tiếng Việt có dấu bị xử lý sai ở bước import, hoặc khi copy và dán.
-
-**Đã sửa (commit mới trên GitHub):**
-1. **Mọi ô code trong notebook Kaggle giờ chỉ dùng ký tự ASCII**: không dấu tiếng Việt, kể cả trong chú thích. Có test tự động chặn không cho thêm ký tự có dấu vào. Tiếng Việt chỉ còn ở ô chữ (markdown), mà ô chữ có hỏng cũng không làm notebook lỗi.
-2. **Notebook chỉ còn 3 ô code ngắn.** Toàn bộ logic chuyển vào `scripts/kaggle_run.py`, lấy từ GitHub bằng `git clone` nên không đi qua bước import notebook. Nếu import vẫn trục trặc, bạn gõ tay 3 ô (mục 4, cách B) trong khoảng 1 phút.
-
----
-
-## 2. Chuẩn bị tài khoản (một lần)
-
-1. Đăng nhập [kaggle.com](https://www.kaggle.com).
-2. **Xác minh số điện thoại:** bấm ảnh đại diện (góc phải trên) → *Settings* → mục *Phone verification*. Không xác minh thì **không bật được GPU và Internet**.
-3. Quota GPU: khoảng 30 giờ mỗi tuần. Mỗi lần chạy nền (Commit) tối đa 12 giờ. Số giờ còn lại hiện ở cột phải khi chọn Accelerator.
-
----
-
-## 3. Tạo Dataset `gate-v1` (một lần)
-
-File cần upload: **`G:\My Drive\DL-traffic\datasets\gate_v1.zip`**, 97 MB. Bản giống hệt nằm ở `D:\traffic-yolo\work\datasets\gate_v1.zip`. md5 `271b7576613fdf7ca5cac15856889da9`.
+File cần upload: **`D:\traffic-yolo\work\datasets\gate_v2.zip`**, 193 MB (bản giống hệt nằm ở `G:\My Drive\DL-traffic\datasets\gate_v2.zip`). md5 `8bf73345b7464eac490d23c8422da7c1`.
 
 1. Trên Kaggle: menu trái *Datasets* → **New Dataset** (hoặc nút *Create* → *New Dataset*).
-2. Kéo thả `gate_v1.zip` vào khung upload. **Không giải nén trước**: Kaggle tự giải nén file zip.
-3. Đặt tên (*Title*) là **`gate-v1`**.
-4. *Visibility*: chọn **Private**. Bắt buộc, vì ảnh có mặt học sinh.
-5. Bấm **Create**. Đợi Kaggle xử lý xong, khoảng 1–3 phút.
-6. **Kiểm tra:** mở trang dataset → tab *Data* (hoặc *Data Explorer*). Phải thấy thư mục `gate_v1/`, bên trong có `data.yaml`, `images/` (`train`, `val`, `test`), `labels/`, `manifest.csv`.
-   - Nếu chỉ thấy một file `gate_v1.zip` chưa giải nén: xóa dataset, tạo lại, và để ý tùy chọn giải nén nếu Kaggle hỏi.
-   - Script tìm `gate_v1/data.yaml` ở bất kỳ độ sâu nào dưới `/kaggle/input`, nên đường dẫn mount cụ thể không quan trọng.
+2. Kéo thả `gate_v2.zip` vào khung upload. **Không giải nén trước**: Kaggle tự giải nén.
+3. *Title*: **`gate-v2`**.
+4. *Visibility*: **Private**. Bắt buộc, vì ảnh có mặt học sinh.
+5. Bấm **Create**, đợi Kaggle xử lý xong (khoảng 1–3 phút).
+6. **Kiểm tra:** trang dataset → tab *Data*. Phải thấy thư mục `gate_v2/`, bên trong có:
+   - `data.yaml`, `data_ctrl480.yaml`, `train_ctrl480.txt` (bắt buộc cho exp07);
+   - `data_test_gate.yaml`, `data_test_gatehigh.yaml`, `data_test_basement.yaml` và 3 file `test_*.txt` (dùng ngày mai);
+   - `images/` (`train`, `val`, `test`), `labels/`, `manifest.csv`, `stats.md`.
+
+   Nếu chỉ thấy một file `gate_v2.zip` chưa giải nén: xóa dataset và tạo lại.
 
 ---
 
-## 4. Tạo notebook
+## 2. Chuẩn bị notebook
 
-### Cách A (khuyên dùng): import file notebook
+Dùng lại notebook của lần 1 là nhanh nhất, vì GPU và Internet đã được bật sẵn.
 
-1. Lấy file notebook mới nhất. Chọn một trong hai:
-   - trên máy: trong `D:\traffic-yolo`, chạy `git pull` trước, rồi dùng file `D:\traffic-yolo\notebooks\kaggle_train.ipynb`;
-   - hoặc mở <https://raw.githubusercontent.com/allking1/traffic-yolo/main/notebooks/kaggle_train.ipynb>, bấm Ctrl+S và lưu thành `kaggle_train.ipynb`. Chú ý đuôi file phải là `.ipynb`, không phải `.txt`.
-2. Kaggle: *Create* → **New Notebook**.
-3. Trong notebook mới: menu **File → Import Notebook** → chọn file `kaggle_train.ipynb` → *Import*.
-4. **Kiểm tra ngay sau khi import.** Notebook phải có đúng **3 ô code**:
-   - Ô 1 có 3 dòng, dòng cuối là `RUN_SMOKE = True`.
-   - Ô 2 bắt đầu bằng `import os` và có dòng `!git clone -q https://github.com/allking1/traffic-yolo.git {REPO}`.
-   - Ô 3 có dòng `!python -X utf8 scripts/kaggle_run.py --mode {MODE}`.
-   - Nếu ô nào bị cắt cụt hoặc có ký tự lạ: xóa hết các ô và làm theo cách B.
+### Cách A (khuyên dùng): sửa 2 ô trong notebook cũ
 
-### Cách B (dự phòng): gõ tay 3 ô
+1. Mở notebook lần 1 → **Edit**.
+2. Thay **ô 1** bằng nội dung dưới đây (copy nguyên văn, chỉ có ký tự ASCII):
 
-Tạo notebook mới (*Create* → *New Notebook*), xóa ô mẫu có sẵn, rồi tạo 3 ô code với nội dung dưới đây (copy nguyên văn). Cả ba ô chỉ có ký tự ASCII.
+   ```python
+   # Experiments to run: configs/experiments/<name>.yaml, comma separated
+   EXPS = 'exp06,exp07'
+   # False = full training (use with Save Version > Save & Run All (Commit))
+   # True  = smoke test only (about 10 min), prints s/epoch and a time estimate
+   RUN_SMOKE = False
+   ```
+
+3. **Ô 2 giữ nguyên.**
+4. Thay **ô 3** bằng:
+
+   ```python
+   MODE = 'smoke' if RUN_SMOKE else 'train'
+   print('MODE =', MODE, '| EXPS =', EXPS)
+   !python -X utf8 scripts/kaggle_run.py --mode {MODE} --exps {EXPS}
+   ```
+
+### Cách B: import notebook mới
+
+1. Lấy file `D:\traffic-yolo\notebooks\kaggle_train.ipynb` (chạy `git pull` trước), hoặc mở <https://raw.githubusercontent.com/allking1/traffic-yolo/main/notebooks/kaggle_train.ipynb> rồi Ctrl+S, lưu với đuôi `.ipynb`.
+2. Trong notebook (cũ hoặc mới tạo bằng *Create → New Notebook*): **File → Import Notebook** → chọn file → *Import*.
+3. Kiểm tra notebook có đúng **3 ô code**, nội dung như mục 3 bên dưới.
+
+---
+
+## 3. Nội dung 3 ô code (để đối chiếu hoặc gõ tay)
 
 **Ô 1**
 ```python
-# True  = smoke test only (about 10-15 min), prints s/epoch and a time estimate
-# False = full training of exp02-exp05 (use with Save Version > Save & Run All)
-RUN_SMOKE = True
+# Experiments to run: configs/experiments/<name>.yaml, comma separated
+EXPS = 'exp06,exp07'
+# False = full training (use with Save Version > Save & Run All (Commit))
+# True  = smoke test only (about 10 min), prints s/epoch and a time estimate
+RUN_SMOKE = False
 ```
 
 **Ô 2**
@@ -121,142 +119,168 @@ if not os.path.isdir(REPO):
 **Ô 3**
 ```python
 MODE = 'smoke' if RUN_SMOKE else 'train'
-print('MODE =', MODE)
-!python -X utf8 scripts/kaggle_run.py --mode {MODE}
+print('MODE =', MODE, '| EXPS =', EXPS)
+!python -X utf8 scripts/kaggle_run.py --mode {MODE} --exps {EXPS}
 ```
 
 ---
 
-## 5. Cấu hình phiên (cột phải của notebook)
+## 4. Cấu hình phiên (cột phải của notebook)
 
-Nếu không thấy cột phải, bấm biểu tượng mũi tên hoặc dấu `>|` ở mép phải màn hình.
-
-1. **Input** → **+ Add Input** → tab *Your Work* hoặc *Datasets* → tìm **gate-v1** → bấm **+** (Add).
-   - Sau khi thêm, phần Input liệt kê `gate-v1`.
+1. **Input**:
+   - **+ Add Input** → tab *Your Work* hoặc *Datasets* → tìm **gate-v2** → bấm **+**.
+   - `gate-v1` để lại hay gỡ đều được. Script chỉ tìm `gate_v2/`.
+   - Nếu Input còn output của version notebook lần 1: nên gỡ cho gọn. Để lại cũng không sao, vì script chỉ nối tiếp run của exp06 và exp07.
 2. **Session options**:
-   - *Accelerator*: **GPU T4 x2**. Hai GPU thì 4 run chạy thành 2 hàng đợi song song. P100 hay "GPU T4" một chiếc vẫn chạy được, nhưng lâu gấp đôi.
-   - *Internet*: **On**. Cần để `git clone` code, `pip install` thư viện và tải trọng số `yolov8s.pt`, `yolo26s.pt`.
-   - *Persistence*, *Environment*: để mặc định.
-3. Khi đổi Accelerator, Kaggle khởi động lại phiên. Đó là bình thường.
+   - *Accelerator*: **GPU T4 x2**. Mỗi run được một GPU riêng, chạy song song. Nếu chỉ có 1 GPU, hai run chạy lần lượt và lâu gấp đôi.
+   - *Internet*: **On**.
+3. Bản Commit dùng đúng Input và Session options đang chọn ở đây.
 
 ---
 
-## 6. Lần chạy đầu: smoke test (`RUN_SMOKE = True`, khoảng 10–15 phút)
+## 5. Chạy: Save & Run All (Commit)
 
-**Mục đích:**
-- kiểm tra mọi thứ chạy thông trên đúng máy Kaggle;
-- đo tốc độ thật (s/epoch) để biết 4 run có vừa một lần chạy nền 12 giờ không.
+1. Kiểm tra lại ô 1: `EXPS = 'exp06,exp07'` và **`RUN_SMOKE = False`**. Bản Commit chạy **đúng nội dung đã lưu**.
+2. Góc phải trên: bấm **Save Version**.
+3. Trong hộp thoại:
+   - *Version name*: ví dụ `exp06-07 gate_v2` (tùy chọn).
+   - *Version type*: chọn **Save & Run All (Commit)**. Không chọn *Quick Save*: bản đó chỉ lưu notebook, không chạy.
+   - *Advanced settings* (nếu có): giữ mặc định, tức là lưu output (*Always save output*).
+   - Bấm **Save**.
+4. Kaggle tạo một phiên chạy nền mới, chạy lại 3 ô từ đầu trên máy GPU. Bạn **đóng trình duyệt được**. Phiên chạy nền vẫn trừ quota GPU, khoảng 1 giờ.
 
-Smoke test chỉ dùng khoảng 100 ảnh và 3 epoch, chạy 2 config đại diện:
-- exp03 (YOLO26s, COCO);
-- exp04 (YOLOv8s, from scratch, đi qua nhánh khởi tạo ngẫu nhiên).
+**Không cần bấm Run All trong phiên tương tác trước.** Bấm Run All rồi mới Commit thì phải chạy 2 lần, tốn gấp đôi quota.
 
-Bấm **Run All** (thanh trên cùng), hoặc chạy lần lượt từng ô bằng Shift+Enter.
+---
 
-**Kết quả mong đợi từng ô:**
+## 6. Theo dõi khi đang chạy
 
-| Ô | Mong đợi | Nếu khác |
-|---|---|---|
-| 1 | Không in gì (chỉ gán biến) | – |
-| 2 | Dòng `Code: <mã commit> ...` có ngày 08/12 hoặc mới hơn. pip cài khoảng 1 phút, có thể in vài cảnh báo vàng về phiên bản thư viện: bỏ qua được | `git clone` lỗi → kiểm tra Internet On |
-| 3 | Thấy lần lượt các khối `== 1. Kiem tra moi truong`, `== 2. ...`, `== 3. Smoke test ...`, log train, và cuối cùng là khối **`== KET QUA SMOKE`** rồi dòng `Smoke OK.` | Xem mục 10 |
+Mở trang notebook → mục *Versions* (hoặc số version cạnh tên notebook) → bấm version đang chạy → tab **Logs**.
 
-Đầu ô 3 phải có:
+**Trong 3–5 phút đầu, phải thấy:**
 ```
+MODE = train | EXPS = exp06,exp07
+Config: exp06, exp07
 == 1. Kiem tra moi truong
   GPU: 2 ['Tesla T4', 'Tesla T4']
-  Dataset gate_v1: ['/kaggle/input/.../gate_v1']
+  Dataset gate_v2: ['/kaggle/input/.../gate_v2']
   Internet: OK
+== 2. Noi tiep tu version truoc (neu co)
+  Không có run cũ (của các config này) trong Input.
+== 3. Train 2 config
+  gate_v2/data.yaml
+  train: 700 ảnh (images/train)
+  val: 155 ảnh (images/val)
+  test: 320 ảnh (images/test)
+  gate_v2/data_ctrl480.yaml
+  train: 480 ảnh (train_ctrl480.txt)
+  ...
+Hàng đợi device 0: exp06  -> log ...
+Hàng đợi device 1: exp07  -> log ...
 ```
 
-Cuối ô 3 có dạng như sau (số là ví dụ):
+- Đến đây là mọi phần mới (dataset, danh sách ảnh của exp07, chia GPU) đã chạy thông.
+- Nếu thay vào đó là dòng `[LỖI] ...`: phiên dừng ngay, gần như không tốn quota. Xem mục 9.
+
+**Sau đó, cứ 5 phút log in phần cuối của từng hàng đợi:**
 ```
-== KET QUA SMOKE (bao lai cac dong nay)
-  exp03 (yolo26s.pt): smoke 9.0 s/epoch -> train đủ 480 ảnh khoảng 43 s/epoch
-  exp04 (yolov8s.yaml): smoke 8.0 s/epoch -> train đủ 480 ảnh khoảng 38 s/epoch
-  Trường hợp xấu nhất (không run nào dừng sớm, 200 epoch/run): khoảng 4.8 giờ (...12 giờ).
-  -> Vừa trong một lần Commit.
+----- 14:05:12 (đã chạy 35 phút) -----
+[device 0] đang chạy
+    ...  95/200  ...
+[device 1] đang chạy
 ```
 
-**Gửi lại cho Claude các dòng trong khối `KET QUA SMOKE`.**
-- Ước tính này thiên về cao: epoch đầu có thêm thời gian khởi động, và thời gian val không tăng theo số ảnh train.
-- "Trường hợp xấu nhất" giả sử không run nào dừng sớm. Thực tế hai run COCO thường dừng sớm nhờ `patience`.
-- Nếu ước tính vượt 12 giờ: vẫn chạy được, version sau sẽ train tiếp (mục 9). Hoặc Claude giảm số epoch cho cả 4 config.
+- Mỗi run xong sẽ in dòng `[test] best.pt: mAP50=... mAP50-95=...`. Đây là test gộp cả 3 cảnh, chỉ để kiểm tra nhanh, không phải số cho báo cáo.
+- Cuối log có khối `== 4. Tom tat`, mỗi run một dòng (số epoch, số phút, epoch tốt nhất), rồi dòng `XONG.`
+
+**Thời gian dự kiến:**
+- exp02 lần 1: 32 phút, 15,4 s/epoch, dừng sớm nhờ patience.
+- exp06 nhiều ảnh hơn (700 so với 480): khoảng 45–60 phút.
+- exp07: khoảng 35–45 phút.
+- Cả phiên: khoảng 1 giờ, thừa nhiều so với giới hạn 12 giờ.
 
 ---
 
-## 7. Chạy thật (Commit, chạy nền)
+## 7. Lấy kết quả về máy
 
-1. Sửa ô 1 thành **`RUN_SMOKE = False`**.
-   - Rất quan trọng: bản Commit chạy **đúng nội dung đã lưu**. Nếu quên sửa thì nó chỉ chạy smoke test.
-2. Góc phải trên: **Save Version**.
-3. Trong hộp thoại: *Version type* chọn **Save & Run All (Commit)** → bấm **Save**.
-4. Kaggle tạo một phiên chạy nền mới, chạy lại 3 ô từ đầu trên máy GPU. Bạn **đóng trình duyệt được**.
-5. **Theo dõi:** trang notebook → phần *Versions* (hoặc biểu tượng đồng hồ/số version) → bấm version đang chạy → tab **Logs**.
-   - Cứ 5 phút log in phần cuối của từng hàng đợi:
-     ```
-     ----- 14:05:12 (đã chạy 35 phút) -----
-     [device 0] đang chạy
-         ...  45/200  ...  (dòng tiến trình của ultralytics)
-     [device 1] đang chạy
-     ```
-   - Mỗi run xong in dòng `[test] best.pt: mAP50=... mAP50-95=...`.
-6. Phiên chạy nền đang chạy vẫn trừ quota GPU, kể cả khi bạn đóng trình duyệt.
-
----
-
-## 8. Lấy kết quả về máy
-
-1. Khi version báo **Complete** (hoặc *Successful*): mở version → tab **Output**.
-2. Tải **`DL-traffic_kaggle_output.zip`**, khoảng vài trăm MB.
-3. Giải nén vào **`G:\My Drive\`**, để có đường dẫn `G:\My Drive\DL-traffic\runs\exp02_y8s_960_gatev1_coco\...`.
-   - Trong zip có thư mục gốc `DL-traffic/`. Nếu Windows hỏi gộp thư mục thì chọn gộp (*Yes*).
-4. Báo Claude. Claude đọc `runs/*/test_metrics.json`, `results.csv`, confusion matrix và `exports/tables/gate_v1_test.md`, rồi điền EXPERIMENTS.md và làm error analysis.
+1. Khi version báo **Complete**: mở version → tab **Output**.
+2. Tải **`DL-traffic_kaggle_output.zip`**.
+3. Giải nén vào thư mục **mới** `D:\traffic-yolo\DL-traffic-kaggle-output-exp06_07\`. Kết quả sẽ có dạng `D:\traffic-yolo\DL-traffic-kaggle-output-exp06_07\DL-traffic\runs\exp06_y8s_960_gatev2_coco\...`.
+   - **Không** giải nén đè vào `DL-traffic-kaggle-output\` của lần 1, vì `logs_kaggle/queue0_device0.log` trùng tên và sẽ ghi đè log của exp02–05.
+   - Thư mục này đã nằm trong `.gitignore`.
+4. Báo Claude.
 
 Trong zip có:
-- `runs/exp02…exp05/`: `weights/best.pt`, `results.csv`, `run_meta.json`, `test_metrics.json`, `test/` (confusion matrix, PR curve trên tập test);
-- `runs/baseline0_yolov8s_960_test/`, `runs/baseline0_yolo26s_960_test/`: COCO chưa fine-tune;
-- `runs/*_smoke/`: kết quả smoke test, không dùng cho báo cáo;
-- `exports/tables/gate_v1_test.md` và `.csv`: bảng so sánh tất cả các run;
+- `runs/exp06_y8s_960_gatev2_coco/` và `runs/exp07_y8s_960_gatev2ctrl480_coco/`: `weights/best.pt`, `results.csv`, `run_meta.json` (mã commit, config, thời gian), `test_metrics.json` (test gộp);
 - `logs_kaggle/`: log đầy đủ của 2 hàng đợi.
 
 ---
 
-## 9. Nếu bị dừng giữa chừng (quá 12 giờ, lỗi, hết quota)
+## 8. Ngày mai Claude làm gì với kết quả (để biết trước)
+
+- Chấm exp02, exp06, exp07 và B0 trên từng tập test theo cảnh: `test_gatehigh` (v12, lệch gần), `test_basement` (v13 + v14, lệch xa), `test_gate` (v6 + v9, kiểm tra không quên cảnh cổng). Kèm bootstrap CI theo cặp.
+- Chọn conf theo F1 trên **val**, không bao giờ trên test.
+- Zero-shot exp02 trên từng video mới (câu hỏi 1).
+
+---
+
+## 9. Lỗi thường gặp
+
+| Thông báo | Nguyên nhân | Cách xử lý |
+|---|---|---|
+| `[LỖI] Cần đúng 1 thư mục gate_v2/` | Chưa thêm dataset gate-v2, hoặc dataset chưa giải nén | Mục 1 bước 6 và mục 4 bước 1, rồi Save Version lại |
+| `Thấy 2 bản gate_v2` | Thêm dataset 2 lần | Gỡ bớt một input |
+| `[LỖI] Dataset gate_v2 không có data_ctrl480.yaml` | Upload nhầm bản zip cũ (dựng trước 11/12) | Upload lại `gate_v2.zip` (md5 ở mục 1) thành một version mới của dataset |
+| `[LỖI] Không thấy config .../exp06.yaml` | Code trên GitHub chưa có commit mới, hoặc gõ sai `EXPS` | Kiểm tra dòng `Code: <mã commit> ...` ở ô 2 có ngày 11/12 hoặc mới hơn; kiểm tra ô 1 |
+| `[LỖI] Không có GPU` | Chưa chọn Accelerator | Session options → Accelerator → GPU T4 x2 |
+| `[CHÚ Ý] Chỉ có 1 GPU` | Chọn "GPU T4" hoặc P100 | Vẫn chạy được (lần lượt, lâu gấp đôi) |
+| `[LỖI] Không có Internet` hoặc `git clone` lỗi | Internet Off | Session options → Internet On |
+| `CUDA out of memory` ở epoch đầu | Batch 16 ở 960 vượt bộ nhớ (ít khả năng trên T4 16 GB) | ultralytics tự giảm batch, thử lại tối đa 3 lần; nếu vẫn lỗi thì báo Claude |
+| Log dừng ở `exp0x.yaml kết thúc, mã thoát 1` | Một run lỗi | Mở `logs_kaggle/queue*.log` trong Output, gửi Claude đoạn trước dòng đó |
+| Bản Commit không train mà chỉ chạy smoke | `RUN_SMOKE = True` khi Save Version | Sửa ô 1, Save Version lại |
+| Version bị dừng giữa chừng | Hết quota, lỗi máy | Phụ lục B (nối tiếp, không train lại từ đầu) |
+
+---
+
+## Phụ lục A. Lần 1 (08/12): exp02–exp05 trên gate_v1
+
+- **Dataset:** `gate-v1` (`gate_v1.zip`, 97 MB, md5 `271b7576613fdf7ca5cac15856889da9`).
+- **Ô 1:** `EXPS = 'exp02,exp03,exp04,exp05'`.
+  - `--exps` mặc định cũng là bộ này.
+  - Với bộ này, script chia GPU 0 = exp02 → exp04 (YOLOv8s), GPU 1 = exp03 → exp05 (YOLO26s). Sau khi train, script chạy thêm Baseline 0 (COCO chưa fine-tune) và bảng tổng hợp `exports/tables/gate_v1_test.md`.
+- **Smoke test** (`RUN_SMOKE = True`, bấm *Run All* trong phiên tương tác, khoảng 10–15 phút):
+  - chạy 2 config đại diện là exp03 (YOLO26s COCO) và exp04 (YOLOv8s scratch);
+  - in khối `KET QUA SMOKE`, gồm s/epoch và ước tính tổng giờ so với giới hạn 12 giờ.
+- **Kết quả lần 1:** `docs/exp02_05_results.md`. Output ở `D:\traffic-yolo\DL-traffic-kaggle-output\`.
+
+**Lỗi `(kh ... _IncompleteInputError` ở lần chạy đầu tiên.**
+- *Nguyên nhân:* ô code có chú thích tiếng Việt có dấu bị cắt hỏng khi đưa lên Kaggle, ô chỉ còn `(kh`.
+- *Đã sửa:*
+  - mọi ô code chỉ dùng ký tự ASCII, có test tự động chặn ký tự có dấu;
+  - notebook chỉ còn 3 ô code ngắn, toàn bộ logic nằm ở `scripts/kaggle_run.py`, lấy về bằng `git clone`.
+- *Nếu vẫn gặp:* gõ tay 3 ô như mục 3.
+
+## Phụ lục B. Nếu bị dừng giữa chừng (quá 12 giờ, lỗi, hết quota)
 
 Run nào đã xong thì không mất. Run dở dang vẫn có `last.pt` trong Output của version đó.
 
 1. Mở lại notebook (*Edit*).
 2. Cột phải → *Input* → **+ Add Input** → tab *Your Work* → mục *Notebooks* → chọn **chính notebook này**, version bị dừng → Add. Output của version đó trở thành một input.
-3. Kiểm tra `RUN_SMOKE = False` → **Save Version → Save & Run All (Commit)**.
-4. Khối `== 2. Noi tiep tu version truoc` sẽ in `Đã copy N run cũ.` Sau đó:
+3. Giữ nguyên ô 1, rồi **Save Version → Save & Run All (Commit)**.
+4. Khối `== 2. Noi tiep tu version truoc` in `Đã copy N run cũ.` Chỉ run của các config trong `EXPS` được copy. Sau đó:
    - run đã xong: `đã train xong ... -> bỏ qua`;
-   - run dở dang: `run dở dang -> resume` (train tiếp từ epoch đã dừng, không train lại từ đầu);
+   - run dở dang: `run dở dang -> resume` (train tiếp từ epoch đã dừng);
    - run chưa bắt đầu: train mới.
 
----
+## Phụ lục C. Chuẩn bị tài khoản (đã làm ở lần 1)
 
-## 10. Lỗi thường gặp
+- Xác minh số điện thoại: *Settings* → *Phone verification*. Không xác minh thì không bật được GPU và Internet.
+- Quota GPU: khoảng 30 giờ mỗi tuần. Mỗi lần chạy nền (Commit) tối đa 12 giờ.
 
-| Thông báo | Nguyên nhân | Cách xử lý |
-|---|---|---|
-| `(kh` … `_IncompleteInputError: incomplete input` (hoặc một ô bị cắt cụt) | Nội dung ô bị hỏng khi import hoặc copy (mục 1) | Dùng notebook mới (ô code ASCII), kiểm tra 3 ô như mục 4A; nếu vẫn hỏng thì gõ tay (4B) |
-| `[LỖI] Không có GPU` | Chưa chọn Accelerator | Session options → Accelerator → GPU T4 x2, chạy lại từ ô 1 |
-| `[CHÚ Ý] Chỉ có 1 GPU` | Chọn "GPU T4" hoặc P100 | Vẫn chạy được (lần lượt, lâu gấp đôi). Nên đổi sang GPU T4 x2 |
-| `[LỖI] Cần đúng 1 thư mục gate_v1/` | Chưa thêm dataset, hoặc dataset chưa giải nén | Mục 3 bước 6 và mục 5 bước 1 |
-| `Thấy 2 bản gate_v1` | Thêm dataset 2 lần | Gỡ bớt một input |
-| `[LỖI] Không có Internet` hoặc `git clone` lỗi | Internet Off, hoặc chưa xác minh số điện thoại | Mục 2 và mục 5 |
-| `CUDA out of memory` ở epoch đầu | Batch 16 ở 960 vượt bộ nhớ (ít khả năng xảy ra trên T4 16 GB) | ultralytics tự giảm batch và thử lại tối đa 3 lần; nếu vẫn lỗi thì báo Claude |
-| Log dừng ở `exp0x.yaml kết thúc, mã thoát 1` | Một run lỗi | Mở `logs_kaggle/queue*.log` trong Output, gửi Claude đoạn trước dòng đó |
-| Version bị dừng sau 12 giờ | Giới hạn của Kaggle | Mục 9 |
-| Bản Commit chỉ chạy smoke | Quên đặt `RUN_SMOKE = False` trước khi Save Version | Sửa ô 1, Save Version lại |
+## Phụ lục D. Vì sao làm như thế này (để giải thích khi cần)
 
----
-
-## 11. Vì sao làm như thế này (để giải thích khi cần)
-
-- **Notebook mỏng, logic trong `scripts/`:** sửa code ở máy, push lên GitHub, Kaggle chỉ `git clone`. Mọi con số trong báo cáo truy ngược được về đúng commit, vì `run_meta.json` ghi lại mã commit.
-- **Hai hàng đợi, mỗi GPU một run, thay vì một run dùng 2 GPU (DDP):** mỗi run vẫn là single-GPU (batch 16, BatchNorm, seed như nhau), nên 4 run so sánh được với nhau và với Colab. Thời gian chờ vẫn giảm gần một nửa.
-- **`--auto`:** mỗi config tự biết phải train mới, train tiếp, chỉ đánh giá test, hay bỏ qua. Nhờ vậy bị ngắt lúc nào cũng chỉ cần chạy lại.
-- **Đánh giá test tự động:** `best.pt` được chọn theo tập val (v10 + một phần v5). Tập test (v6 trưa + v9 cao điểm) không tham gia chọn model, nên mới là con số trung thực cho báo cáo.
-- **Baseline 0:** model COCO chưa fine-tune, đánh giá trên cùng tập test, để đo xem fine-tune trên cảnh cổng thêm được bao nhiêu.
+- **Notebook mỏng, logic trong `scripts/`:** sửa code ở máy, push lên GitHub, Kaggle chỉ `git clone`. Mọi con số truy ngược được về đúng commit, vì `run_meta.json` ghi mã commit.
+- **Mỗi GPU một run, thay vì một run dùng 2 GPU (DDP):** mỗi run vẫn là single-GPU (batch 16, BatchNorm, seed như nhau). Nhờ vậy exp06 và exp07 so sánh được trực tiếp với exp02 của lần 1.
+- **exp07 dùng file danh sách (`train_ctrl480.txt`) thay vì copy ảnh ra thư mục riêng:** cùng ảnh, cùng nhãn với exp06, zip không phình to. Danh sách do seed cố định chọn và được ghi lại, không chọn theo kết quả.
+- **`--auto`:** mỗi config tự biết phải train mới, train tiếp, chỉ đánh giá test, hay bỏ qua. Bị ngắt lúc nào cũng chỉ cần chạy lại.
+- **Config exp06/exp07 được commit trước khi xem bất kỳ kết quả nào trên v12 hay tầng hầm.** Nhờ vậy hai tập này vẫn là tập test sạch.

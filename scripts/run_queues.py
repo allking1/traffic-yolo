@@ -50,15 +50,16 @@ def parse_queue(spec: str) -> tuple[str, list[Path]]:
     return dev, paths
 
 
-def restore_runs(search_root: Path | None, runs_dst: Path) -> list[str]:
-    """Copy runs/<run>/ (có weights/last.pt) từ output version trước sang runs_dst nếu chưa có ở đó."""
+def restore_runs(search_root: Path | None, runs_dst: Path, only: list[str] | None = None) -> list[str]:
+    """Copy runs/<run>/ (có weights/last.pt) từ output version trước sang runs_dst nếu chưa có ở đó.
+    only: chỉ copy các run có tên trong danh sách (để Output không ôm lại run cũ của thí nghiệm khác)."""
     if not search_root or not Path(search_root).is_dir():
         return []
     runs_dst = Path(runs_dst)
     restored = []
     for last in sorted(Path(search_root).rglob("weights/last.pt")):
         run = last.parent.parent
-        if run.parent.name != "runs":
+        if run.parent.name != "runs" or (only is not None and run.name not in only):
             continue
         dst = runs_dst / run.name
         if dst.exists():
@@ -131,8 +132,9 @@ def main(argv: list[str] | None = None) -> int:
     # Chuẩn bị dataset MỘT LẦN trước khi khởi động các hàng đợi: nếu để mỗi hàng đợi tự chuẩn bị, hai tiến
     # trình cùng copy/giải nén vào một thư mục sẽ giẫm lên nhau (đã gặp khi giả lập).
     from train import prepare_dataset
-    for data in sorted({yaml.safe_load(c.read_text(encoding="utf-8"))["data"] for _, cfgs in queues for c in cfgs}):
-        prepare_dataset(data, p["drive"], p["work"], p.get("kaggle_input"))
+    exps = [yaml.safe_load(c.read_text(encoding="utf-8")) for _, cfgs in queues for c in cfgs]
+    for data, yf in sorted({(e["data"], e.get("data_yaml", "data.yaml")) for e in exps}):
+        prepare_dataset(data, p["drive"], p["work"], p.get("kaggle_input"), yf)
 
     log_dir = args.log_dir or p["drive"].parent / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)

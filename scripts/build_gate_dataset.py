@@ -8,8 +8,14 @@ Việc script làm, theo thứ tự:
      chia tập theo video/khối thời gian là điều kiện để mAP không bị ảo do rò rỉ.
   3. Ánh xạ lớp THEO TÊN về thứ tự chính thức configs/data/gate_classes.yaml (Roboflow xếp theo chữ cái).
   4. Kiểm tra: ảnh nào cũng có file nhãn, tọa độ hợp lệ, không có frame ở hai tập.
-  5. Ghi <work>/datasets/<name>/ (images|labels/{train,val,test}, data.yaml, manifest.csv, stats.json,
-     stats.md), nén thành <name>.zip (thư mục gốc trong zip là <name>/) và copy lên <drive>/datasets/.
+  5. Ghi <work>/datasets/<name>/ (images|labels/{train,val,test}, data.yaml, manifest.csv có cột scene,
+     stats.json, stats.md), nén thành <name>.zip (thư mục gốc trong zip là <name>/) và copy lên <drive>/datasets/.
+  6. Nếu train có cảnh khác cổng (từ gate_v2): ghi thêm các danh sách ảnh (.txt, dòng dạng ./images/...,
+     ultralytics đọc được) và data yaml tương ứng:
+       train_ctrl480.txt + data_ctrl480.yaml   train của exp07 (đối chứng): đúng bằng số ảnh train cổng của
+                                               exp02, gồm mọi ảnh train cảnh mới + phần còn lại là ảnh cổng
+                                               lấy ngẫu nhiên (seed 0), chia theo tỉ lệ từng video.
+       test_<scene>.txt + data_test_<scene>.yaml  tập test tách theo cảnh (gate, gatehigh, basement).
 
 Dùng:
   python -X utf8 scripts/build_gate_dataset.py                          # export mặc định -> gate_v1
@@ -21,6 +27,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import random
 import shutil
 import statistics
 import tempfile
@@ -36,7 +43,7 @@ from gatecount.gatedata import RF_DIR_TO_SPLIT, remap_label_lines, roboflow_to_m
 from gatecount.paths import REPO, get_paths
 from gatecount.videos import SPLITS, load_registry
 
-DEFAULT_SRC = REPO / "dataset_roboflow" / "hust-traffic-cnt1.v1i.yolov11"
+DEFAULT_SRC = REPO / "dataset_roboflow_v1" / "hust-traffic-cnt1.v1i.yolov11"   # gate_v1; gate_v2: --src dataset_roboflow_v2
 CLASSES_CFG = REPO / "configs" / "data" / "gate_classes.yaml"
 IMG_EXT = {".jpg", ".jpeg", ".png"}
 
@@ -65,8 +72,11 @@ def load_manifests(paths: list[Path]) -> dict[str, dict]:
 
 
 def default_manifests(work: Path) -> list[Path]:
-    return [work / "gate_frames" / "manifest.csv"] + [work / "gate_frames_1207" / s / "manifest.csv"
-                                                      for s in ("train", "val", "test")]
+    """300 frame cũ + 3 tập 07/12 + (nếu đã trích) 3 tập 10/12 của video v11-v16."""
+    paths = [work / "gate_frames" / "manifest.csv"] + [work / "gate_frames_1207" / s / "manifest.csv"
+                                                       for s in ("train", "val", "test")]
+    extra = [work / "gate_frames_1210" / s / "manifest.csv" for s in ("train", "val", "test")]
+    return paths + [m for m in extra if m.is_file()]
 
 
 def collect(root: Path, manifests: dict[str, dict], dst_names: list[str]) -> list[dict]:
@@ -110,7 +120,7 @@ def collect(root: Path, manifests: dict[str, dict], dst_names: list[str]) -> lis
                 continue
             with Image.open(img) as im:
                 size = im.size
-            items.append(dict(src=img, name=name, split=split, video_id=vid, t_sec=t,
+            items.append(dict(src=img, name=name, split=split, video_id=vid, scene=entry.scene, t_sec=t,
                               wallclock=row.get("wallclock", ""), roboflow_name=img.name, lines=lines, size=size))
     if errors:
         head = "\n  ".join(errors[:30])
@@ -199,12 +209,62 @@ def write_dataset(items: list[dict], out: Path, names: list[str], st: dict) -> N
         + yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
     with open(out / "manifest.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
-        w.writerow(["file", "split", "video_id", "t_sec", "wallclock", "n_boxes", "roboflow_name"])
+        w.writerow(["file", "split", "video_id", "scene", "t_sec", "wallclock", "n_boxes", "roboflow_name"])
         for it in sorted(items, key=lambda i: (SPLITS.index(i["split"]), i["name"])):
-            w.writerow([it["name"], it["split"], it["video_id"], it["t_sec"], it["wallclock"], len(it["lines"]),
-                        it["roboflow_name"]])
+            w.writerow([it["name"], it["split"], it["video_id"], it["scene"], it["t_sec"], it["wallclock"],
+                        len(it["lines"]), it["roboflow_name"]])
     (out / "stats.json").write_text(json.dumps(st, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "stats.md").write_text(stats_markdown(st, names), encoding="utf-8")
+
+
+def stratified_subset(names_by_video: dict[str, list[str]], n: int, seed: int = 0) -> list[str]:
+    """Chọn n ảnh, chia cho từng video theo tỉ lệ số ảnh của video đó (phần dư làm tròn theo phần thập phân
+    lớn nhất), trong mỗi video chọn ngẫu nhiên bằng seed cố định. Tái lập được, không phụ thuộc kết quả nào."""
+    total = sum(len(v) for v in names_by_video.values())
+    if not 0 < n <= total:
+        raise ValueError(f"n={n} phải trong (0, {total}]")
+    vids = sorted(names_by_video, key=lambda v: (len(v), v))       # thứ tự cố định: v1, v2, ..., v10
+    exact = {v: n * len(names_by_video[v]) / total for v in vids}
+    quota = {v: int(exact[v]) for v in vids}
+    for v in sorted(vids, key=lambda v: (-(exact[v] - quota[v]), vids.index(v)))[: n - sum(quota.values())]:
+        quota[v] += 1
+    rng = random.Random(seed)
+    out = []
+    for v in vids:
+        out += sorted(rng.sample(sorted(names_by_video[v]), quota[v]))
+    return out
+
+
+def write_lists(items: list[dict], out: Path, seed: int = 0) -> dict[str, int]:
+    """Danh sách ảnh cho exp07 và cho test theo cảnh (mục 6 ở đầu file). Trả về {tên file: số ảnh}."""
+    train_new = [it for it in items if it["split"] == "train" and it["scene"] != "gate"]
+    if not train_new:
+        return {}
+    gate_train = defaultdict(list)
+    for it in items:
+        if it["split"] == "train" and it["scene"] == "gate":
+            gate_train[it["video_id"]].append(it["name"])
+    n_gate = sum(len(v) for v in gate_train.values())
+    pick = stratified_subset(gate_train, n_gate - len(train_new), seed)
+    lists = {"train_ctrl480": [f"./images/train/{n}" for n in pick]
+             + [f"./images/train/{it['name']}" for it in sorted(train_new, key=lambda i: i["name"])]}
+    for sc in sorted({it["scene"] for it in items if it["split"] == "test"}):
+        lists[f"test_{sc}"] = [f"./images/test/{it['name']}" for it in sorted(items, key=lambda i: i["name"])
+                               if it["split"] == "test" and it["scene"] == sc]
+    base = yaml.safe_load((out / "data.yaml").read_text(encoding="utf-8"))
+    for key, lines in lists.items():
+        (out / f"{key}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        cfg = dict(base)
+        if key.startswith("train_"):
+            cfg["train"] = f"{key}.txt"
+            yname = "data_" + key.removeprefix("train_")
+        else:
+            cfg["test"] = f"{key}.txt"
+            yname = f"data_{key}"
+        (out / f"{yname}.yaml").write_text(
+            f"# Sinh bởi scripts/build_gate_dataset.py: giống data.yaml, chỉ đổi danh sách ảnh ({key}.txt).\n"
+            + yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return {k: len(v) for k, v in lists.items()}
 
 
 def zip_dir(folder: Path, dst: Path) -> None:
@@ -219,7 +279,7 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--src", type=Path, default=DEFAULT_SRC, help="export Roboflow (thư mục hoặc .zip)")
     ap.add_argument("--name", default="gate_v1")
-    ap.add_argument("--manifest", type=Path, nargs="*", help="mặc định: manifest của 300 frame cũ + 3 tập 07/12")
+    ap.add_argument("--manifest", type=Path, nargs="*", help="mặc định: manifest của 300 frame cũ + 3 tập 07/12 + 3 tập 10/12")
     ap.add_argument("--imgsz", type=int, default=960, help="thang để thống kê kích thước box")
     ap.add_argument("--no-upload", action="store_true", help="không copy zip lên <drive>/datasets")
     ap.add_argument("--overwrite", action="store_true", help="cho phép ghi đè bản đã có (mặc định: chặn)")
@@ -247,10 +307,13 @@ def main(argv: list[str] | None = None) -> None:
         if out.exists():
             shutil.rmtree(out)
         write_dataset(items, out, names, st)
+        lists = write_lists(items, out)
 
     zip_dir(out, out_zip)
     print(f"Đã dựng {out} ({len(items)} ảnh) và {out_zip} ({out_zip.stat().st_size / 1e6:.0f} MB)\n")
     print(stats_markdown(st, names))
+    for k, n in lists.items():
+        print(f"  {k}.txt: {n} ảnh")
     if not args.no_upload:
         drive_zip.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(out_zip, drive_zip)

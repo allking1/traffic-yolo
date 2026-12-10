@@ -100,3 +100,44 @@ def test_collect_rejects_split_mismatch(tmp_path):
     root, man = _fake_export(tmp_path, split_of_v5_val="test")
     with pytest.raises(SystemExit, match="videos.yaml nói 'val'"):
         bgd.collect(root, bgd.load_manifests([man]), GATE)
+
+
+def test_stratified_subset_proportional_and_reproducible():
+    """exp07: 260 ảnh cổng từ 480 ảnh cổng của exp02, chia theo tỉ lệ từng video, tái lập được."""
+    counts = {"v1": 37, "v2": 37, "v3": 109, "v4": 117, "v5": 50, "v7": 65, "v8": 65}
+    by = {v: [f"{v}_f{i:06d}.jpg" for i in range(n)] for v, n in counts.items()}
+    a = bgd.stratified_subset(by, 260, seed=0)
+    assert len(a) == len(set(a)) == 260
+    got = {v: sum(1 for x in a if x.startswith(v + "_")) for v in counts}
+    assert got == {"v1": 20, "v2": 20, "v3": 59, "v4": 64, "v5": 27, "v7": 35, "v8": 35}
+    assert a == bgd.stratified_subset(by, 260, seed=0)
+    assert a != bgd.stratified_subset(by, 260, seed=1)
+    with pytest.raises(ValueError):
+        bgd.stratified_subset(by, 481)
+
+
+def test_write_lists_ctrl_and_scene_tests(tmp_path):
+    """train_ctrl480 = mọi ảnh train cảnh mới + ảnh cổng bù cho đủ số ảnh cổng; test tách theo cảnh;
+    data yaml mới chỉ khác data.yaml ở đúng một khóa."""
+    items = ([dict(name=f"v1_f{i:06d}.jpg", split="train", video_id="v1", scene="gate") for i in range(6)]
+             + [dict(name=f"v3_f{i:06d}.jpg", split="train", video_id="v3", scene="gate") for i in range(4)]
+             + [dict(name=f"v11_f{i:06d}.jpg", split="train", video_id="v11", scene="lane") for i in range(3)]
+             + [dict(name="v16_f000000.jpg", split="val", video_id="v16", scene="lane"),
+                dict(name="v6_f000000.jpg", split="test", video_id="v6", scene="gate"),
+                dict(name="v12_f000000.jpg", split="test", video_id="v12", scene="gatehigh"),
+                dict(name="v13_f000000.jpg", split="test", video_id="v13", scene="basement")])
+    (tmp_path / "data.yaml").write_text("path: .\ntrain: images/train\nval: images/val\ntest: images/test\n"
+                                        "nc: 3\nnames: [person, bicycle, motorbike]\n", encoding="utf-8")
+    n = bgd.write_lists(items, tmp_path)
+    assert n == {"train_ctrl480": 10, "test_basement": 1, "test_gate": 1, "test_gatehigh": 1}
+    lines = (tmp_path / "train_ctrl480.txt").read_text(encoding="utf-8").split()
+    assert all(ln.startswith("./images/train/") for ln in lines)
+    assert sum("v11_" in ln for ln in lines) == 3                    # đủ mọi ảnh lối giữ xe
+    assert sum("v1_" in ln for ln in lines) == 4 and sum("v3_" in ln for ln in lines) == 3   # 7 = 10 - 3
+    base = yaml.safe_load((tmp_path / "data.yaml").read_text(encoding="utf-8"))
+    ctrl = yaml.safe_load((tmp_path / "data_ctrl480.yaml").read_text(encoding="utf-8"))
+    assert ctrl == {**base, "train": "train_ctrl480.txt"}
+    th = yaml.safe_load((tmp_path / "data_test_gatehigh.yaml").read_text(encoding="utf-8"))
+    assert th == {**base, "test": "test_gatehigh.txt"}
+    assert (tmp_path / "test_gatehigh.txt").read_text(encoding="utf-8") == "./images/test/v12_f000000.jpg\n"
+    assert bgd.write_lists([i for i in items if i["scene"] == "gate"], tmp_path / "x") == {}   # gate_v1: không ghi gì
