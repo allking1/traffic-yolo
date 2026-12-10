@@ -1,4 +1,4 @@
-"""Registry video cổng trường (configs/videos.yaml): mã video, giờ quay, setup ROI, tập train/val/test."""
+"""Registry video (configs/videos.yaml): mã video, giờ quay, setup ROI, bối cảnh, tập train/val/test."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -11,6 +11,7 @@ from gatecount.paths import REPO
 
 DEFAULT_CFG = REPO / "configs" / "videos.yaml"
 SPLITS = ("train", "val", "test")
+SCENES = ("gate", "gatehigh", "lane", "basement")
 
 
 @dataclass
@@ -30,6 +31,7 @@ class VideoEntry:
     recorded_at: datetime
     roi_setup: str
     segments: list[Segment] = field(default_factory=list)
+    scene: str = "gate"        # bối cảnh, xem SCENES
 
     def segments_for(self, split: str) -> list[Segment]:
         return [s for s in self.segments if s.split == split]
@@ -73,8 +75,11 @@ def load_registry(path: str | Path = DEFAULT_CFG) -> dict[str, VideoEntry]:
         if e["id"] in ids:
             raise ValueError(f"Mã video '{e['id']}' bị trùng trong {path}")
         ids.add(e["id"])
+        scene = e.get("scene", "gate")
+        if scene not in SCENES:
+            raise ValueError(f"{name}: scene '{scene}' không hợp lệ (chỉ {', '.join(SCENES)})")
         out[name.lower()] = VideoEntry(name, e["id"], datetime.fromisoformat(str(e["recorded_at"])), e["roi_setup"],
-                                       parse_split(e.get("split"), name))
+                                       parse_split(e.get("split"), name), scene)
     return out
 
 

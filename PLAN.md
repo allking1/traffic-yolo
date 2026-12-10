@@ -2,7 +2,7 @@
 
 > **Phiên mới đọc theo thứ tự:** `CLAUDE.md` (bối cảnh, tiêu chí chấm của cô) → **file này** (trạng thái thật, quyết định đã chốt, việc tiếp theo) → `docs/exp01_analysis.md` (kết quả gần nhất).
 > Chỗ nào file này khác `CLAUDE.md` thì theo file này, vì file này dựa trên dữ liệu và kết quả thật.
-> Cập nhật lần cuối: **08/12/2026** (mục 0.8). **Hạn nộp: 14/12/2026.**
+> Cập nhật lần cuối: **11/12/2026** (mục 0.9). **Hạn nộp: 14/12/2026.**
 
 ---
 
@@ -124,6 +124,44 @@ Bảo chốt ngày 06/12, sau khi thảo luận ưu nhược điểm:
         - bước F/I (đếm qua vạch) với hai ứng viên exp02 và exp03, chọn bằng sai số đếm;
         - thí nghiệm rẻ: gộp bicycle vào motorbike ("xe hai bánh", 1 run COCO khoảng 30 phút);
         - nếu còn quota: exp02 ở imgsz 1280 cho người nhỏ.
+9. **6 video mới (v11–v16): domain shift và train thêm dữ liệu (Bảo chốt 10/12).** Chi tiết: `work/gate_frames_1210/REPORT.md`.
+   - **Video** (đổi tên theo thứ tự thời gian; tên gốc ghi trong `configs/videos.yaml`, có trường mới `scene`):
+     - lối "Điểm trông giữ xe": v11 (08/12, sáng), v15 (10/12, chạng vạng), v16 (10/12, tối), rất nhiều xe đạp;
+     - v12: cổng trường quay từ góc cao, điện thoại khác, 30 fps (lệch gần);
+     - v13, v14: lối tầng hầm, máy quay ngang, cảnh thưa (lệch xa).
+   - **Hai câu hỏi:**
+     1. *Model hiện tại gặp domain mới ra sao?* Chấm zero-shot exp02 trên lối giữ xe (v11, v15, v16) và cổng góc cao (v12); tầng hầm chấm luôn làm mốc "trước".
+     2. *Thêm dữ liệu có làm model tổng quát hóa tốt hơn không?* Lối giữ xe đưa vào train/val; **chỉ test trên v12 (lệch gần) và tầng hầm (lệch xa)**, cả hai chưa từng vào train.
+   - **Chia tập:**
+     - train: v11 90 + v15 giây 0–408 130 (60 s cuối v15 bỏ làm vùng đệm trước v16);
+     - val: v16 70;
+     - test: v12 100 + v13 30 + v14 70.
+     
+     Chia theo buổi quay; bảng rò rỉ ở kế hoạch.
+   - **Thí nghiệm** (khối `train` giống hệt exp02):
+     - **exp06** v8s COCO trên gate_v2 (khoảng 700 ảnh train);
+     - **exp07** đối chứng: 480 ảnh = 260 ảnh cổng (ngẫu nhiên, chia đều theo video, seed 0) + 220 ảnh lối giữ xe. So với exp02 thì tách được tác dụng của "đa dạng" khỏi "số lượng".
+     
+     Không train lại 26s. Config exp06/07 phải chốt và commit **trước** khi xem kết quả zero-shot trên v12 và tầng hầm; epoch và conf chỉ chọn trên val.
+   - **Số chính trong báo cáo:**
+     - câu 1: exp02 trên từng video mới, đặt cạnh test_gate;
+     - câu 2: exp06 so với exp02 trên v12 và tầng hầm, kèm bootstrap CI theo cặp.
+     
+     Tầng hầm ít xe nên số chính ở đó là person. exp07 và test_gate là số phụ.
+   - ✅ **Đã làm 10–11/12:**
+     - ROI 4 setup (Bảo duyệt). Cạnh chạm mép được kéo ra ngoài khung vì camera có lúc zoom ra.
+     - Trích 490 frame.
+     - YOLO11x 1280 + 1920.
+     - Auto Label với 10 ảnh mẫu đã kiểm (loại 10 ứng viên sót nhãn: gate_v1 còn sót nhãn ở v10/v7/v8/v5).
+     - Gộp với luật mới **`--keep-head-cut`** (giữ đầu + vai người ngay dưới camera; mặc định tắt, hồi quy 07/12 giống hệt 385/385).
+     - Ghi đè nhãn lên Roboflow. **Cả 490 ảnh vào 4 job duyệt 100%**: A lối giữ xe v11 + v16 (làm trước), B v15, C test v12, D test tầng hầm.
+     - Đối chiếu: mẫu 25 ảnh khớp 100%; Dataset vẫn 685 ảnh cũ.
+   - **Việc tiếp theo:**
+     1. 👥 Nhóm duyệt A → B → C → D.
+     2. Khi xong A: chấm zero-shot exp02 (câu 1).
+     3. Code gate_v2: `build_gate_dataset` theo cảnh; exp06/07; `kaggle_run --exps`; `eval_test --scenes`; `audit_labels`.
+     4. Export v2 → gate_v2 → Kaggle → phân tích câu 2.
+     5. Bước đếm (F/I) vẫn là ưu tiên cao nhất.
 
 ---
 

@@ -137,3 +137,37 @@ def test_build_zip_uses_roboflow_names_split_folders_and_skips(tmp_path):
     assert brz.build(tmp_path, tmp_path / "y.zip", only={f"{names[2]}.jpg"}) == {"test": 1}   # chỉ ảnh
     (tmp_path / "manifest.csv").unlink()
     assert brz.build(tmp_path, tmp_path / "z.zip") == {"train": 3}   # manifest cũ không có split -> train
+
+
+def test_cut_sides():
+    m = np.zeros((1080, 1920), np.uint8)
+    m[200:, :1000] = 255                               # ROI: bỏ dải trên và nửa phải
+    assert F.cut_sides((100, 200, 200, 300), m) == {"top"}
+    assert F.cut_sides((900, 500, 1000, 600), m) == {"right"}
+    assert F.cut_sides((100, 1000, 200, 1080), m) == {"bottom"}     # chạm mép dưới ảnh
+    assert F.cut_sides((100, 500, 200, 600), m) == set()
+
+
+def test_keep_head_cut_only_when_top_intact():
+    """Lối giữ xe (08/12, 10/12): người bị mép dưới cắt, hoặc đầu+vai dẹt sát vùng đen -> giữ; bị mép trên cắt
+    (chỉ còn chân) hoặc dải mỏng cao ở mép phải -> bỏ."""
+    m = np.zeros((1080, 1920), np.uint8)
+    m[100:, :1900] = 255                                # dải trên và dải phải ngoài ROI
+    # mẫu fit SizeModel: cùng diện tích 60x200 ở nhiều độ cao -> kỳ vọng ~12000 px ở mọi y
+    big = [{"cls": "person", "box": (x, y, x + 60, y + 200), "src": "both", "conf": 0.9}
+           for x in range(0, 1800, 160) for y in (250, 450, 650, 850)]
+    head = {"cls": "person", "box": (400, 1020, 460, 1080), "src": "both", "conf": 0.8}    # mép dưới, nhỏ
+    legs = {"cls": "person", "box": (600, 100, 660, 160), "src": "both", "conf": 0.8}      # mép trên, nhỏ
+    weak = {"cls": "person", "box": (800, 1020, 860, 1080), "src": "rf_only", "conf": 0.0}
+    side = {"cls": "person", "box": (1880, 600, 1900, 780), "src": "both", "conf": 0.8}     # mép phải, dải mỏng
+    flat = {"cls": "person", "box": (1840, 600, 1900, 650), "src": "both", "conf": 0.8}     # mép phải, đầu+vai dẹt
+    for keep, expect in ((False, set()), (True, {"head", "flat"})):
+        per = {"a.jpg": [dict(b) for b in big] + [dict(head), dict(legs), dict(weak), dict(side), dict(flat)]}
+        st = Counter()
+        F.filter_fragments(per, lambda n: "S", lambda n: m, 0.22, 0.25, st, 0.0, keep)
+        kept = {("head" if d["box"] == head["box"] else "legs" if d["box"] == legs["box"]
+                 else "weak" if d["box"] == weak["box"] else "side" if d["box"] == side["box"]
+                 else "flat" if d["box"] == flat["box"] else "big")
+                for d in per["a.jpg"]}
+        assert kept - {"big"} == expect, (keep, kept)
+        assert ("kept_head_cut_person" in st) == keep

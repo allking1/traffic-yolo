@@ -188,17 +188,24 @@ def clip_to_roi(box, mask: np.ndarray) -> tuple[tuple, float]:
     return nb, vis
 
 
-def cut_by_edge(box, mask: np.ndarray) -> bool:
-    """Box có cạnh nào bị vùng ngoài ROI hoặc mép ảnh cắt không (dải 4 px ngay bên ngoài cạnh, quá nửa ngoài ROI)."""
+def cut_sides(box, mask: np.ndarray) -> set[str]:
+    """Các cạnh của box bị vùng ngoài ROI hoặc mép ảnh cắt (dải 4 px ngay bên ngoài cạnh, quá nửa ngoài ROI):
+    tập con của {'top', 'bottom', 'left', 'right'}."""
     x1, y1, x2, y2 = (int(round(v)) for v in box)
     H, W = mask.shape
-    for sx1, sy1, sx2, sy2 in ((x1, max(0, y1 - 4), x2, y1), (x1, y2, x2, min(H, y2 + 4)),
-                               (max(0, x1 - 4), y1, x1, y2), (x2, y1, min(W, x2 + 4), y2)):
+    sides = set()
+    for side, (sx1, sy1, sx2, sy2) in (("top", (x1, max(0, y1 - 4), x2, y1)), ("bottom", (x1, y2, x2, min(H, y2 + 4))),
+                                       ("left", (max(0, x1 - 4), y1, x1, y2)), ("right", (x2, y1, min(W, x2 + 4), y2))):
         if sx2 <= sx1 or sy2 <= sy1:
-            return True  # chạm mép ảnh
-        if float((mask[sy1:sy2, max(0, sx1):min(W, sx2)] == 0).mean()) > 0.5:
-            return True
-    return False
+            sides.add(side)  # chạm mép ảnh
+        elif float((mask[sy1:sy2, max(0, sx1):min(W, sx2)] == 0).mean()) > 0.5:
+            sides.add(side)
+    return sides
+
+
+def cut_by_edge(box, mask: np.ndarray) -> bool:
+    """Box có cạnh nào bị vùng ngoài ROI hoặc mép ảnh cắt không."""
+    return bool(cut_sides(box, mask))
 
 
 def fuse_image(rf_boxes, runs: list[dict], name: str, mask: np.ndarray, st: Counter) -> list[dict]:
@@ -261,8 +268,10 @@ def collect_samples(per_image: dict[str, list[dict]], setup_of) -> dict:
 
 
 def fragment_reason(d: dict, r: float | None, cut: bool, frag: float, frag_person: float,
-                    frag_bicycle: float = 0.0) -> str | None:
-    """Lý do bỏ một box là mảnh vụn, None nếu giữ. r = diện tích / diện tích kỳ vọng; cut = bị mép ROI/ảnh cắt."""
+                    frag_bicycle: float = 0.0, head_visible: bool = False) -> str | None:
+    """Lý do bỏ một box là mảnh vụn, None nếu giữ. r = diện tích / diện tích kỳ vọng; cut = bị mép ROI/ảnh cắt.
+    head_visible: người bị cắt nhưng vẫn thấy đầu và vai, YOLO cũng thấy (conf >= 0.5), xem
+    filter_fragments(keep_head_cut=True): khi đó không bỏ vì lý do "cut"."""
     if d["src"] == "human" or r is None:
         return None
     if d["cls"] == "bicycle":
@@ -272,7 +281,7 @@ def fragment_reason(d: dict, r: float | None, cut: bool, frag: float, frag_perso
         return "tiny"
     if r < thr and d["conf"] < 0.75:
         return "small"
-    if r < 0.33 and cut:
+    if r < 0.33 and cut and not head_visible:
         return "cut"
     if d["src"] == "yolo_only" and r > 2.0 and d["conf"] < 0.5:
         return "oversize"
@@ -280,8 +289,17 @@ def fragment_reason(d: dict, r: float | None, cut: bool, frag: float, frag_perso
 
 
 def filter_fragments(per: dict[str, list[dict]], setup_of, mask_of, frag: float, frag_person: float,
-                     st: Counter, frag_bicycle: float = 0.0) -> tuple[SizeModel, list[tuple[str, dict]]]:
-    """Fit SizeModel trên chính tập ảnh rồi bỏ mảnh vụn (sửa `per` tại chỗ). Trả (model, danh sách box đã bỏ)."""
+                     st: Counter, frag_bicycle: float = 0.0,
+                     keep_head_cut: bool = False) -> tuple[SizeModel, list[tuple[str, dict]]]:
+    """Fit SizeModel trên chính tập ảnh rồi bỏ mảnh vụn (sửa `per` tại chỗ). Trả (model, danh sách box đã bỏ).
+
+    keep_head_cut (video 08/12, 10/12): ở lối giữ xe camera nhìn gần như thẳng xuống, nên người đi ngay dưới camera
+    bị mép DƯỚI ảnh/ROI cắt mà vẫn thấy rõ đầu và vai, trong khi người ở xa bị mép TRÊN cắt thì chỉ còn chân, và
+    người bị mép TRÁI/PHẢI của vùng đen cắt thì chỉ còn một dải mỏng. Quy tắc gán nhãn (docs/labeling_guide.md:
+    người phải thấy đầu hoặc thân trên, khoảng một nửa trở lên) chỉ giữ loại thứ nhất. Luật "cut" cũ bỏ cả ba; bật
+    cờ này thì người bị cắt được giữ khi: conf >= 0.5, mép TRÊN còn nguyên, và hoặc chỉ mép dưới bị cắt, hoặc box dẹt
+    (rộng >= 0.6 x cao: hình đầu + vai nhìn từ trên xuống, kể cả khi nằm sát vùng đen bên trái/phải). Dải mỏng cao,
+    hẹp ở mép trái/phải vẫn bị bỏ (đã xem ảnh ghép 10/12). Mặc định tắt để kết quả trên dữ liệu cũ không đổi."""
     sm = SizeModel()
     sm.fit(collect_samples(per, setup_of))
     dropped = []
@@ -290,12 +308,18 @@ def filter_fragments(per: dict[str, list[dict]], setup_of, mask_of, frag: float,
         for d in per[name]:
             r = sm.ratio(setup_of(name), d["cls"], d["box"])
             d["ratio"] = r
-            cut = False
+            cut, head = False, False
             if r is not None and r < 0.33 and d["cls"] != "bicycle" and d["src"] != "human":
                 m = mask_of(name) if m is None else m
-                cut = cut_by_edge(d["box"], m)
-            reason = (fragment_reason(d, r, cut, frag, frag_person, frag_bicycle)
+                sides = cut_sides(d["box"], m)
+                cut = bool(sides)
+                bw, bh = d["box"][2] - d["box"][0], d["box"][3] - d["box"][1]
+                head = (keep_head_cut and cut and d["cls"] == "person" and d["conf"] >= 0.5 and "top" not in sides
+                        and (sides == {"bottom"} or bw >= 0.6 * bh))
+            reason = (fragment_reason(d, r, cut, frag, frag_person, frag_bicycle, head)
                       if (frag or frag_person or frag_bicycle) else None)
+            if head and reason is None:
+                st[f"kept_head_cut_{d['cls']}"] += 1
             if reason:
                 st[f"fragment_{reason}_{d['cls']}"] += 1
                 d["drop"] = reason

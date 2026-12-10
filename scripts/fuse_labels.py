@@ -82,6 +82,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--frag-person", type=float, default=0.25)
     ap.add_argument("--frag-bicycle", type=float, default=0.0,
                     help="bỏ box xe đạp có diện tích < ngưỡng x kỳ vọng của xe máy (0 = tắt; video 07/12 dùng 0.2)")
+    ap.add_argument("--keep-head-cut", action="store_true",
+                    help="giữ người bị mép cắt mà vẫn thấy đầu+vai: mép trên nguyên, conf >= 0.5, chỉ mép dưới bị cắt "
+                         "hoặc box dẹt (video 08/12, 10/12; xem labelfuse.filter_fragments)")
     ap.add_argument("--montage", nargs="*", default=[], metavar="LỚP:NGUỒN:LO:HI",
                     help="ảnh ghép box có ratio trong [LO, HI); NGUỒN = both/rf_only/yolo_only/any")
     ap.add_argument("--write", action="store_true", help="ghi labels/ và fused.json (không có thì chỉ in thống kê)")
@@ -109,7 +112,8 @@ def main(argv: list[str] | None = None) -> None:
             continue
         per[name] = F.fuse_image(rfb, runs, name, mask_of(name), st)
         masks.pop(name, None)  # mỗi mask ~2 MB; chỉ giữ lại khi bước mảnh vụn cần
-    sm, dropped = F.filter_fragments(per, setup.get, mask_of, args.frag, args.frag_person, st, args.frag_bicycle)
+    sm, dropped = F.filter_fragments(per, setup.get, mask_of, args.frag, args.frag_person, st, args.frag_bicycle,
+                                     args.keep_head_cut)
 
     print("size model:", {f"{k[0]}/{k[1]}": tuple(round(x, 4) for x in v) for k, v in sm.coef.items()})
     for k in sorted(st):

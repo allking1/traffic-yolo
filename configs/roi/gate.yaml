@@ -44,3 +44,26 @@ setups:
     reference: {image: ref/E_1207_evening.jpg, source: "video 9.MOV @ 300 s (frame lệch ít nhất tới mọi frame của v9, v10, v7, v8)"}
     polygon: [[0, 375], [245, 378], [330, 352], [560, 345], [655, 295], [1100, 400], [1175, 375], [1238, 375],
               [1238, 790], [1015, 805], [965, 1080], [0, 1080]]
+  # ---- Video quay thêm 08/12 và 10/12 (không phải để đếm: chỉ để train/test tổng quát hóa, PLAN.md mục 0.9) ----
+  # Quy tắc như ở cổng: giữ lối người/xe đi qua; loại khu xe đỗ (mái đỏ "Điểm trông giữ xe", hàng rào xe đỗ,
+  # bãi dưới mái tôn xanh) và đường phố. Tầng hầm (cảnh lạ, chỉ để test) chỉ loại dải cỏ phía dưới và mặt tiền
+  # tòa nhà phía trên (không có người; cần làm nền tĩnh cho bộ bù chuyển động, vốn chỉ lấy keypoint ngoài ROI).
+  # Các video này có lúc ZOOM RA (tầng hầm lệch tới ~280 px, v15 cũng vậy), nên cạnh nào của ROI chạm mép ảnh tham
+  # chiếu được kéo dài ra NGOÀI khung (tọa độ âm hoặc > 1920/1080) theo hướng của nó: phần cảnh mới lộ ra khi zoom
+  # ra vẫn nằm trong ROI thay vì bị tô đen.
+  F_1208_lane:      # video 11 (08/12 10:09, lối giữ xe, sáng)
+    reference: {image: ref/F_1208_lane.jpg, source: "video 11.MOV @ 43 s (minimax)"}
+    polygon: [[1092, -200], [1800, -200], [1800, 250], [2100, 250], [2100, 1300], [270, 1300], [270, 700],
+              [420, 560], [640, 520], [700, 460], [770, 350], [880, 260]]
+  G_1208_gatehigh:  # video 12 (08/12 10:14, cổng trường nhìn từ góc cao hơn, điện thoại khác, 30 fps)
+    reference: {image: ref/G_1208_gatehigh.jpg, source: "video 12.mp4 @ 3 s (minimax)"}
+    polygon: [[-200, 400], [0, 380], [380, 330], [570, 265], [975, 255], [1000, 225], [1400, 230], [1420, 320],
+              [1510, 330], [1740, 440], [1480, 590], [1460, 870], [1330, 900], [1060, 990], [1030, 1250], [-200, 1250]]
+  H_1208_basement:  # video 13, 14 (08/12 10:19 -> 10:27, lối tầng hầm, quay liền; máy đổi khung giữa 2 video)
+    reference: {image: ref/H_1208_basement.jpg, source: "video 14.MOV @ 23 s (minimax)"}
+    polygon: [[-600, 150], [2500, 150], [2500, 634], [1920, 720], [1467, 787], [1067, 853], [733, 880], [333, 920],
+              [0, 933], [-600, 956]]
+  I_1210_lane:      # video 15, 16 (10/12 17:20 -> 17:34, lối giữ xe, chạng vạng -> tối)
+    reference: {image: ref/I_1210_lane.jpg, source: "video 16.MOV @ 143 s (minimax)"}
+    polygon: [[824, -400], [1189, -400], [1507, 0], [1920, 520], [2400, 1124], [2400, 1700], [-500, 1700], [-500, 680],
+              [0, 620], [180, 600], [440, 570], [600, 480], [610, 420], [720, 250], [760, 0]]

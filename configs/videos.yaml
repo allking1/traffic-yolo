@@ -7,12 +7,22 @@
 #   split       : video thuộc tập nào (train / val / test). Một chuỗi = cả video. Danh sách [tập, giây_đầu, giây_cuối]
 #                 = chia video theo khối thời gian (giây_cuối null = tới hết video); phần không khai báo bị bỏ.
 #                 Quy tắc: chia theo buổi quay / khối thời gian, KHÔNG chia frame liền kề vào 2 tập (rò rỉ dữ liệu).
+#   scene       : bối cảnh (mặc định gate). gate = cổng trường, góc máy dùng để đếm; gatehigh = cổng trường nhìn
+#                 từ góc cao khác; lane = lối "Điểm trông giữ xe"; basement = lối tầng hầm. Dùng để chấm test theo cảnh.
 #
 # Cách chia (Bảo chốt 07/12, lý do ở PLAN.md mục 0.7):
 #   train: v1-v4 (09-10/2026, ban ngày) + v5 phút 0-7 + v7, v8 (tối)
 #   val  : v5 phút 8-10 (phút 7-8 bỏ trống làm vùng đệm) + v10 (tối, rất đông)
 #   test : v6 (trưa) + v9 (chạng vạng, cao điểm). v9 cách train gần nhất (v7) 7 phút, v10 (val) nằm giữa.
 #   Buổi tối quay liền 17:26 -> 17:49 theo thứ tự v9 -> v10 -> v7 -> v8 (số thứ tự file KHÔNG theo thời gian).
+#
+# Video quay thêm 08/12 và 10/12 (Bảo chốt 10/12, lý do ở PLAN.md mục 0.9). Đổi tên file gốc theo thứ tự thời gian:
+#   video 11 = IMG_6988, video 12 = 20261208_101408 (điện thoại khác, 30 fps), video 13 = IMG_6989,
+#   video 14 = IMG_6990, video 15 = IMG_6995, video 16 = IMG_6996.
+#   train: v11 (lối giữ xe, sáng) + v15 giây 0-408 (lối giữ xe, chạng vạng; 60 s cuối bỏ làm vùng đệm trước v16)
+#   val  : v16 (lối giữ xe, tối, đông)
+#   test : v12 (cổng góc cao = lệch gần) + v13, v14 (tầng hầm = lệch xa, cảnh chưa bao giờ vào train)
+#   Giờ của v12 lấy theo tên file gốc (lúc bắt đầu); atom mvhd của máy này ghi lúc kết thúc (10:19:09).
 #
 # Video mới quay thêm: thêm một mục ở đây (tên file theo dạng gate_YYYYMMDD_HHMM.mp4), và một setup ROI nếu
 # máy đặt khác lần trước.
@@ -29,3 +39,10 @@ videos:
   "video 10.MOV": {id: v10, recorded_at: "2026-12-07 17:32:53", roi_setup: E_1207_evening, split: val}
   "video 7.MOV": {id: v7, recorded_at: "2026-12-07 17:39:03", roi_setup: E_1207_evening, split: train}
   "video 8.MOV": {id: v8, recorded_at: "2026-12-07 17:44:19", roi_setup: E_1207_evening, split: train}
+  "video 11.MOV": {id: v11, recorded_at: "2026-12-08 10:09:51", roi_setup: F_1208_lane, scene: lane, split: train}
+  "video 12.mp4": {id: v12, recorded_at: "2026-12-08 10:14:08", roi_setup: G_1208_gatehigh, scene: gatehigh, split: test}
+  "video 13.MOV": {id: v13, recorded_at: "2026-12-08 10:19:51", roi_setup: H_1208_basement, scene: basement, split: test}
+  "video 14.MOV": {id: v14, recorded_at: "2026-12-08 10:21:51", roi_setup: H_1208_basement, scene: basement, split: test}
+  "video 15.MOV": {id: v15, recorded_at: "2026-12-10 17:20:14", roi_setup: I_1210_lane, scene: lane,
+                   split: [[train, 0, 408]]}
+  "video 16.MOV": {id: v16, recorded_at: "2026-12-10 17:29:40", roi_setup: I_1210_lane, scene: lane, split: val}

@@ -21,9 +21,28 @@ def test_registry_and_roi_config_consistent():
     for e in reg.values():
         r = roimod.roi_for_setup(e.roi_setup, cfg)
         w, h = r.frame_size
-        assert (r.polygon[:, 0] >= 0).all() and (r.polygon[:, 0] <= w).all()
-        assert (r.polygon[:, 1] >= 0).all() and (r.polygon[:, 1] <= h).all()
-        assert 0.2 < r.area_fraction() < 0.8  # ROI phủ phần lớn sân nhưng bỏ đường phố và mái che
+        # Đỉnh được phép nằm NGOÀI khung tham chiếu (camera zoom ra thì phần mới lộ ra vẫn thuộc ROI),
+        # nhưng không quá nửa khung: lệch xa hơn thì gần như chắc chắn là gõ nhầm tọa độ.
+        assert (r.polygon[:, 0] >= -w / 2).all() and (r.polygon[:, 0] <= 1.5 * w).all()
+        assert (r.polygon[:, 1] >= -h / 2).all() and (r.polygon[:, 1] <= 1.6 * h).all()
+        if e.scene == "gate":  # các setup cổng cũ vẽ gọn trong khung
+            assert (r.polygon >= 0).all() and (r.polygon[:, 0] <= w).all() and (r.polygon[:, 1] <= h).all()
+        assert 0.2 < r.area_fraction() < 0.85  # ROI phủ phần lớn lối đi nhưng bỏ đường phố, xe đỗ, mái che
+
+
+def test_registry_scene_and_new_video_splits():
+    reg = {e.id: e for e in load_registry().values()}
+    assert {e.scene for e in reg.values()} <= {"gate", "gatehigh", "lane", "basement"}
+    assert all(reg[f"v{i}"].scene == "gate" for i in range(1, 11))
+    # Câu 2 (PLAN.md mục 0.9): cổng góc cao và tầng hầm CHỈ ở test; lối giữ xe chỉ ở train/val
+    for e in reg.values():
+        splits = {s.split for s in e.segments}
+        if e.scene in ("gatehigh", "basement"):
+            assert splits == {"test"}, e.id
+        if e.scene == "lane":
+            assert "test" not in splits, e.id
+    assert reg["v15"].split_at(400) == "train" and reg["v15"].split_at(420) is None  # vùng đệm trước v16
+    assert reg["v16"].split_at(10) == "val"
 
 
 def test_roi_lookup_case_insensitive_and_missing():
