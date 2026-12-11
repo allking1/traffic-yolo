@@ -2,3 +2,5 @@
 *.ipynb text eol=lf
 *.jpg binary
 *.png binary
+# File .bat phai giu xuong dong CRLF thi cmd.exe moi chay dung tren moi may
+*.bat text eol=crlf
