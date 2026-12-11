@@ -1,7 +1,7 @@
 # Kết quả exp02–exp05: YOLOv8s và YOLO26s, from scratch và từ COCO (gate_v1, imgsz 960)
 
 Phân tích ngày 08/12/2026.
-- **Nguồn:** output Kaggle (`DL-traffic-kaggle-output/`, commit `869a35f`, GPU T4 x2) và phân tích lại trên máy local bằng `scripts/analyze_test.py`. Kết quả phân tích nằm ở `G:/My Drive/DL-traffic/exports/analysis_gate_v1/analysis.json`.
+- **Nguồn:** output Kaggle (`DL-traffic-kaggle-output-exp02-05/`, đổi tên từ `DL-traffic-kaggle-output/`; commit `869a35f`, GPU T4 x2) và phân tích lại trên máy local bằng `scripts/analyze_test.py`. Kết quả phân tích nằm ở `G:/My Drive/DL-traffic/exports/analysis_gate_v1/analysis.json`.
 - **Thiết kế:** [`exp02_05_design.md`](exp02_05_design.md). **Dữ liệu:** [`dataset_gate_v1.md`](dataset_gate_v1.md).
 - **Tập test:** 120 ảnh, gồm v6 (trưa, thưa) và v9 (chạng vạng, đông nhất), với 5 101 person, 1 718 motorbike, 59 bicycle. Tập này không được dùng để chọn epoch hay ngưỡng conf.
 

@@ -16,6 +16,8 @@ ghép (để đếm được nhầm lớp). Cột = lớp thật, hàng = lớp 
 Dùng:
   python -X utf8 scripts/plot_confusion.py --conf 0.30
   python -X utf8 scripts/plot_confusion.py --conf 0.07 --models "B0 v8s COCO zero-shot" "B0 26s COCO zero-shot"
+  python -X utf8 scripts/plot_confusion.py --preset gate_v2 --conf val --scene basement \\
+      --analysis-dir "G:/My Drive/DL-traffic/exports/analysis_gate_v2"
 """
 from __future__ import annotations
 
@@ -80,36 +82,57 @@ def plot_grid(mats: dict[str, np.ndarray], names: list[str], conf_of: dict[str, 
 def main(argv=None):
     p = get_paths()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--conf", type=float, default=0.30)
-    ap.add_argument("--models", nargs="*", default=list(at.MODELS))
-    ap.add_argument("--analysis-dir", type=Path, default=p["work"] / "analysis_gate_v1")
-    ap.add_argument("--data-root", type=Path, default=p["work"] / "datasets" / "gate_v1")
+    ap.add_argument("--conf", default="0.30",
+                    help="ngưỡng conf chung (ví dụ 0.30), hoặc 'val' = ngưỡng F1 tối đa trên val của từng model "
+                         "(đọc conf_from_val trong analysis.json)")
+    ap.add_argument("--preset", choices=list(at.PRESETS), default="gate_v1")
+    ap.add_argument("--models", nargs="*", default=None, help="mặc định: mọi model của preset")
+    ap.add_argument("--analysis-dir", type=Path, default=None, help="mặc định <work>/analysis_<preset>")
+    ap.add_argument("--data-root", type=Path, default=None, help="mặc định <work>/datasets/<preset>")
     ap.add_argument("--split", default="test")
+    ap.add_argument("--scene", default="all", help="chỉ lấy ảnh của một cảnh (gate, gatehigh, basement); gate_v2")
     args = ap.parse_args(argv)
+    models_all = at.PRESETS[args.preset][0]
+    models = args.models or list(models_all)
+    adir = args.analysis_dir or p["work"] / f"analysis_{args.preset}"
+    data_root = args.data_root or p["work"] / "datasets" / args.preset
 
     names = ["person", "bicycle", "motorbike"]
-    gts = at.load_split(args.data_root, args.split, names)
-    out_dir = args.analysis_dir / "confusion" / f"conf{args.conf:.2f}"
+    gts = at.load_split(data_root, args.split, names)
+    keep = [i for i, g in enumerate(gts) if args.scene == "all" or g["scene"] == args.scene]
+    if not keep:
+        raise SystemExit(f"[LỖI] Không có ảnh nào của cảnh {args.scene!r} trong {args.split}")
+    gts = [gts[i] for i in keep]
+    if args.conf == "val":
+        cv = json.loads((adir / "analysis.json").read_text(encoding="utf-8"))["conf_from_val"]
+        conf_of = {m: float(cv[m]) for m in models}
+        ctag = "confval"
+    else:
+        conf_of = {m: float(args.conf) for m in models}
+        ctag = f"conf{float(args.conf):.2f}"
+    out_dir = adir / "confusion" / (ctag if args.scene == "all" else f"{ctag}_{args.scene}")
     mats, summary = {}, {}
-    for m in args.models:
-        run = at.MODELS[m][0].replace(".pt", "")
-        cache = args.analysis_dir / "preds" / f"{run}_{args.split}.npz"
+    for m in models:
+        run = models_all[m][0].replace(".pt", "")
+        cache = adir / "preds" / f"{run}_{args.split}.npz"
         if not cache.is_file():
             raise SystemExit(f"[LỖI] Chưa có {cache}: chạy scripts/analyze_test.py trước")
         preds = list(np.load(cache, allow_pickle=True)["preds"])
-        cm = build_matrix(gts, preds, names, args.conf)
+        preds = [preds[i] for i in keep]
+        cm = build_matrix(gts, preds, names, conf_of[m])
         d = out_dir / run
         d.mkdir(parents=True, exist_ok=True)
         cm.plot(normalize=True, save_dir=d)
         cm.plot(normalize=False, save_dir=d)
         mats[m] = cm.matrix.copy()
-        summary[m] = {"conf": args.conf, "matrix_pred_x_true": cm.matrix.astype(int).tolist(),
-                      "order": names + ["background"]}
-        print(f"\n== {m} (conf {args.conf})  hàng = dự đoán, cột = thật [{', '.join(names)}, background]")
+        summary[m] = {"conf": conf_of[m], "scene": args.scene, "n_images": len(gts),
+                      "matrix_pred_x_true": cm.matrix.astype(int).tolist(), "order": names + ["background"]}
+        print(f"\n== {m} (conf {conf_of[m]:.3f}, {args.scene})  hàng = dự đoán, cột = thật [{', '.join(names)}, background]")
         print(cm.matrix.astype(int))
-    tag = "" if len(args.models) == len(at.MODELS) else "_" + "_".join(at.MODELS[m][0].replace(".pt", "") for m in args.models)
-    plot_grid(mats, names, {m: args.conf for m in mats}, out_dir / f"grid{tag}.png",
-              f"Confusion matrix trên tập {args.split} (IoU > 0.5), conf = {args.conf:.2f}")
+    tag = "" if len(models) == len(models_all) else "_" + "_".join(models_all[m][0].replace(".pt", "") for m in models)
+    title = (f"Confusion matrix trên tập {args.split}" + ("" if args.scene == "all" else f" / cảnh {args.scene}")
+             + f" (IoU > 0.5), " + ("conf chọn trên val" if args.conf == "val" else f"conf = {float(args.conf):.2f}"))
+    plot_grid(mats, names, conf_of, out_dir / f"grid{tag}.png", title)
     (out_dir / f"matrices{tag}.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False), encoding="utf-8")
     print(f"\nĐã ghi {out_dir}")
 

@@ -36,3 +36,46 @@ def test_per_image_tp_and_threshold_analysis():
     assert pc["person"]["TP"] == 1 and pc["person"]["FP_nen"] == 1
     assert pc["bicycle"]["FN_nham_lop"] == 1 and res["confusions"] == {"bicycle->motorbike": 1}
     assert pc["person"]["count_bias_per_img"] == 1.0   # đếm được 2 person, thật có 1
+
+
+def test_scene_of_and_find_run(tmp_path):
+    (tmp_path / "manifest.csv").write_text("file,split,scene\na.jpg,test,gatehigh\nb.jpg,test,basement\n",
+                                           encoding="utf-8")
+    assert at.scene_of(tmp_path) == {"a.jpg": "gatehigh", "b.jpg": "basement"}
+    assert at.scene_of(tmp_path / "none") == {}
+    r1, r2 = tmp_path / "r1", tmp_path / "r2"
+    (r2 / "exp02_x" / "weights").mkdir(parents=True)
+    (r2 / "exp02_x" / "weights" / "best.pt").write_bytes(b"x")
+    r1.mkdir()
+    assert at.find_run([r1, r2], "exp02_x") == r2 / "exp02_x"
+    with pytest.raises(SystemExit, match="exp06_y"):
+        at.find_run([r1, r2], "exp06_y")
+
+
+def test_bootstrap_paired_within_scene_and_pair_stats():
+    """Model A đúng hết, model B bỏ sót hết person: hiệu AP person > 0 ở mọi mẫu; chỉ lấy mẫu trong nhóm idx."""
+    gts = [g([[0, 0, 10, 10]], [0]) for _ in range(6)]
+    a = [p([[0, 0, 10, 10]], [0], [0.9]) for _ in range(6)]
+    b = [p([[50, 50, 60, 60]], [0], [0.9]) for _ in range(6)]
+    tps = {m: [at.per_image_tp(x, y) for x, y in zip(gts, prs)] for m, prs in (("A", a), ("B", b))}
+    bs = at.bootstrap(gts, {"A": a, "B": b}, tps, 3, n_boot=20, idx=[0, 1, 2],
+                      names=["person", "bicycle", "motorbike"])
+    assert np.allclose(bs["A"]["AP50-95 person"], 1.0) and np.allclose(bs["B"]["AP50-95 person"], 0.0)
+    assert np.isnan(bs["A"]["AP50-95 bicycle"]).all()          # lớp không có trong nhóm -> nan, không làm hỏng CI
+    d = at.pair_stats(bs, [("A", "B")], ["AP50-95 person", "AP50-95 bicycle"])["A - B"]
+    assert d["AP50-95 person"]["ci95"][0] > 0.99 and d["AP50-95 person"]["P(a>b)"] == 1.0
+    assert "AP50-95 bicycle" not in d
+
+
+def test_presets_gate_v2_pairs_use_known_models():
+    models, pairs = at.PRESETS["gate_v2"]
+    assert all(a in models and b in models for a, b in pairs)
+    assert pairs[0] == ("exp06 (gate_v2, 700)", "exp02 (gate_v1, 480)")      # so sánh chính của câu hỏi 2
+    assert {r for r, _ in models.values()} >= {"exp06_y8s_960_gatev2_coco", "exp07_y8s_960_gatev2ctrl480_coco"}
+
+
+def test_block_keys_group_by_video_and_window():
+    import block_bootstrap as bb
+    gts = [{"name": n, "video": n.split("_")[0]} for n in ("v13_a", "v13_b", "v13_c", "v14_a")]
+    t = {"v13_a": 3.0, "v13_b": 29.0, "v13_c": 31.0, "v14_a": 3.0}
+    assert bb.blocks_of(gts, t, 30) == [("v13", 0), ("v13", 0), ("v13", 1), ("v14", 0)]

@@ -15,8 +15,16 @@ Script chạy dự đoán một lần (conf 0.001, giống lúc val) cho mỗi m
      độ đông, sai số đếm theo ảnh (MAE, sai số tương đối, đếm dư hay thiếu).
   4. Hình: AP theo lớp, recall theo cỡ vật, đường cong mAP val theo epoch.
 
+--preset gate_v2 (câu hỏi 2, PLAN.md mục 0.9): B0, exp02, exp06, exp07 trên gate_v2. Ngoài các mục trên, tách tập
+test theo cảnh (cột scene của manifest: gate = v6+v9, gatehigh = v12, basement = v13+v14), mỗi cảnh có AP, số ở
+ngưỡng conf chọn trên val gate_v2, bootstrap THEO CẶP trong cảnh đó (có AP50-95 từng lớp đủ mẫu), và bảng
+<drive>/exports/tables/gate_v2_test.md.
+
 Dùng:
-  python -X utf8 scripts/analyze_test.py --runs-root DL-traffic-kaggle-output/runs --out <thư mục>
+  python -X utf8 scripts/analyze_test.py --runs-root DL-traffic-kaggle-output-exp02-05/runs --out <thư mục>
+  python -X utf8 scripts/analyze_test.py --preset gate_v2 --boot 1000 \\
+      --runs-root DL-traffic_kaggle_output-exp06-07/DL-traffic/runs DL-traffic-kaggle-output-exp02-05/runs \\
+      --out "G:/My Drive/DL-traffic/exports/analysis_gate_v2"
 """
 from __future__ import annotations
 
@@ -47,6 +55,36 @@ DENSITY_BINS = [0, 30, 60, 90, 1e9]          # số vật (GT) trong ảnh
 PAIRS = [("exp02 v8s COCO", "exp03 26s COCO"), ("exp04 v8s scratch", "exp05 26s scratch"),
          ("exp02 v8s COCO", "exp04 v8s scratch"), ("exp03 26s COCO", "exp05 26s scratch"),
          ("exp02 v8s COCO", "B0 v8s COCO zero-shot"), ("exp03 26s COCO", "B0 26s COCO zero-shot")]
+# Câu hỏi 2 (PLAN.md mục 0.9): thêm dữ liệu lối giữ xe có giúp tổng quát hóa không. Cả 4 đều YOLOv8s.
+MODELS_V2 = {
+    "B0 v8s zero-shot": ("yolov8s.pt", "coco80"),
+    "exp02 (gate_v1, 480)": ("exp02_y8s_960_gatev1_coco", "run"),
+    "exp06 (gate_v2, 700)": ("exp06_y8s_960_gatev2_coco", "run"),
+    "exp07 (ctrl, 480)": ("exp07_y8s_960_gatev2ctrl480_coco", "run"),
+}
+PAIRS_V2 = [("exp06 (gate_v2, 700)", "exp02 (gate_v1, 480)"),   # chính: thêm dữ liệu cảnh mới
+            ("exp07 (ctrl, 480)", "exp02 (gate_v1, 480)"),      # cùng số ảnh, khác độ đa dạng
+            ("exp06 (gate_v2, 700)", "exp07 (ctrl, 480)"),      # cùng độ đa dạng, khác số ảnh
+            ("exp02 (gate_v1, 480)", "B0 v8s zero-shot")]       # fine-tune cảnh cổng ở cảnh lạ
+PRESETS = {"gate_v1": (MODELS, PAIRS), "gate_v2": (MODELS_V2, PAIRS_V2)}
+FEW = 30          # lớp có ít hơn số instance này trong một nhóm ảnh: "không đủ mẫu" để kết luận về AP
+
+
+def find_run(roots: list[Path], run: str) -> Path:
+    """Thư mục run nằm ở root đầu tiên có nó (exp02 ở output Kaggle lần 1, exp06/07 ở lần 2)."""
+    for r in roots:
+        if (Path(r) / run / "weights" / "best.pt").is_file():
+            return Path(r) / run
+    raise SystemExit(f"[LỖI] Không thấy {run}/weights/best.pt trong: {', '.join(map(str, roots))}")
+
+
+def scene_of(root: Path) -> dict[str, str]:
+    """file -> scene, từ cột scene của manifest.csv (gate_v2 trở đi; gate_v1 không có -> rỗng)."""
+    f = root / "manifest.csv"
+    if not f.is_file():
+        return {}
+    with open(f, encoding="utf-8") as fh:
+        return {r["file"]: r["scene"] for r in csv.DictReader(fh) if r.get("scene")}
 
 
 # ---------------------------------------------------------------- dữ liệu
@@ -54,6 +92,7 @@ def load_split(root: Path, split: str, names: list[str]) -> list[dict]:
     """GT của một tập: mỗi ảnh có path, video, boxes (xyxy pixel ảnh gốc), cls."""
     from PIL import Image
     out = []
+    scenes = scene_of(root)
     for img in sorted((root / "images" / split).glob("*.jpg")):
         with Image.open(img) as im:
             w, h = im.size
@@ -62,7 +101,7 @@ def load_split(root: Path, split: str, names: list[str]) -> list[dict]:
         xyxy = np.stack([(a[:, 1] - a[:, 3] / 2) * w, (a[:, 2] - a[:, 4] / 2) * h,
                          (a[:, 1] + a[:, 3] / 2) * w, (a[:, 2] + a[:, 4] / 2) * h], 1) if len(a) else np.zeros((0, 4))
         out.append({"path": img, "name": img.name, "video": img.name.split("_")[0], "w": w, "h": h,
-                    "boxes": xyxy, "cls": a[:, 0].astype(int)})
+                    "boxes": xyxy, "cls": a[:, 0].astype(int), "scene": scenes.get(img.name, "gate")})
     return out
 
 
@@ -218,26 +257,55 @@ def best_f1_conf(table: dict) -> float:
     return float(table["x"][int(np.argmax(f1))])
 
 
-def bootstrap(gts, prs_by_model, tps_by_model, nc, n_boot, seed=0):
+def bootstrap(gts, prs_by_model, tps_by_model, nc, n_boot, seed=0, idx=None, names=None):
+    """Bootstrap theo ảnh, THEO CẶP: mỗi lần lấy mẫu lại cùng một bộ ảnh cho mọi model, nên hiệu giữa hai model
+    trên cùng mẫu cho khoảng tin cậy của chênh lệch (hẹp hơn nhiều so với so hai CI riêng).
+    idx: chỉ lấy mẫu trong nhóm ảnh này (một cảnh). names: thêm AP50-95 từng lớp (khóa 'AP50-95 <lớp>');
+    lần lấy mẫu nào không có lớp đó thì ghi nan (bỏ qua khi tính phân vị)."""
     rng = np.random.default_rng(seed)
-    n = len(gts)
-    samples = {m: {"mAP50-95": [], "mAP50": [], "mAP50-95_pm": []} for m in prs_by_model}
+    pool = np.arange(len(gts)) if idx is None else np.asarray(idx)
+    keys = ["mAP50-95", "mAP50", "mAP50-95_pm"] + [f"AP50-95 {n}" for n in (names or [])]
+    samples = {m: {k: [] for k in keys} for m in prs_by_model}
     for _ in range(n_boot):
-        idx = list(rng.integers(0, n, n))
+        draw = list(pool[rng.integers(0, len(pool), len(pool))])
         for m in prs_by_model:
-            t = ap_table(gts, prs_by_model[m], tps_by_model[m], idx, nc)
-            for k in samples[m]:
-                samples[m][k].append(t[k])
-    return {m: {k: np.array(v) for k, v in d.items()} for m, d in samples.items()}
+            t = ap_table(gts, prs_by_model[m], tps_by_model[m], draw, nc)
+            for k in keys:
+                if k.startswith("AP50-95 "):
+                    c = names.index(k[8:])
+                    samples[m][k].append(t["per_class"][c]["AP50-95"] if c in t["per_class"] else np.nan)
+                else:
+                    samples[m][k].append(t[k])
+    return {m: {k: np.array(v, float) for k, v in d.items()} for m, d in samples.items()}
+
+
+def pair_stats(bs: dict, pairs: list[tuple[str, str]], keys: list[str]) -> dict:
+    """Hiệu a - b trên cùng các mẫu bootstrap: trung bình, CI 95%, P(a > b)."""
+    out = {}
+    for a, b in pairs:
+        d = {}
+        for k in keys:
+            diff = bs[a][k] - bs[b][k]
+            diff = diff[~np.isnan(diff)]
+            if len(diff) == 0:
+                continue
+            d[k] = {"mean_diff": round(float(diff.mean()), 4),
+                    "ci95": [round(float(np.percentile(diff, 2.5)), 4), round(float(np.percentile(diff, 97.5)), 4)],
+                    "P(a>b)": round(float((diff > 0).mean()), 3)}
+        out[f"{a} - {b}"] = d
+    return out
 
 
 # ---------------------------------------------------------------- hình
-def plot_all(summary, runs_root: Path, out: Path, names):
+def plot_all(summary, run_dirs: dict, out: Path, names):
+    """run_dirs: model -> thư mục run (None với model COCO zero-shot)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     out.mkdir(parents=True, exist_ok=True)
     models = list(summary["test"].keys())
+    size_labels = ([f"<{SIZE_BINS[1]}"] + [f"{SIZE_BINS[i]}-{SIZE_BINS[i + 1]}" for i in range(1, len(SIZE_BINS) - 2)]
+                   + [f">={SIZE_BINS[-2]}"])
     # 1. AP50-95 theo lớp
     fig, ax = plt.subplots(figsize=(9, 4))
     w = 0.8 / len(models)
@@ -252,12 +320,11 @@ def plot_all(summary, runs_root: Path, out: Path, names):
     fig.savefig(out / "ap_per_class.png", dpi=150)
     plt.close(fig)
     # 2. recall theo cỡ vật (person, motorbike)
-    labels = [f"<{SIZE_BINS[1]}"] + [f"{SIZE_BINS[i]}-{SIZE_BINS[i + 1]}" for i in range(1, len(SIZE_BINS) - 2)] + [f">={SIZE_BINS[-2]}"]
     fig, axes = plt.subplots(1, 2, figsize=(11, 4), sharey=True)
     for ax, cname in zip(axes, ["person", "motorbike"]):
         for m in models:
             r = summary["threshold"][m]["per_class"][cname]["recall_by_size"]
-            ax.plot(labels, [np.nan if v is None else v for v in r], marker="o", label=m)
+            ax.plot(size_labels, [np.nan if v is None else v for v in r], marker="o", label=m)
         ax.set_title(f"Recall theo chiều cao box (px @960): {cname}")
         ax.set_ylim(0, 1)
         ax.grid(alpha=.3)
@@ -266,57 +333,144 @@ def plot_all(summary, runs_root: Path, out: Path, names):
     fig.tight_layout()
     fig.savefig(out / "recall_by_size.png", dpi=150)
     plt.close(fig)
-    # 3. mAP50-95 val theo epoch
+    # 3. mAP50-95 val theo epoch (mỗi run trên val của chính nó: exp02 là val gate_v1, exp06/07 là val gate_v2)
     fig, ax = plt.subplots(figsize=(8, 4))
-    for m, (run, kind) in MODELS.items():
-        f = runs_root / run / "results.csv"
-        if kind != "run" or not f.is_file():
+    for m, d in run_dirs.items():
+        f = d / "results.csv" if d else None
+        if not f or not f.is_file():
             continue
         rows = [{k.strip(): v.strip() for k, v in r.items()} for r in csv.DictReader(open(f))]
         ax.plot([int(float(r["epoch"])) for r in rows], [float(r["metrics/mAP50-95(B)"]) for r in rows], label=m)
     ax.set_xlabel("epoch")
-    ax.set_ylabel("mAP50-95 (val)")
+    ax.set_ylabel("mAP50-95 (val của từng run)")
     ax.grid(alpha=.3)
     ax.legend()
     ax.set_title("Quá trình train: mAP50-95 trên val")
     fig.tight_layout()
     fig.savefig(out / "val_curves.png", dpi=150)
     plt.close(fig)
+    scenes = list(summary.get("test_by_scene", {}))
+    if not scenes:
+        return
+    # 4. theo cảnh: AP50-95 person và mAP50-95 (person + motorbike)
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4), sharey=True)
+    for ax, key, title in ((axes[0], "person", "AP50-95 person"), (axes[1], "pm", "mAP50-95 person + motorbike")):
+        for i, m in enumerate(models):
+            vals = [(summary["test_by_scene"][s][m]["per_class"].get("person", {}).get("AP50-95", np.nan)
+                     if key == "person" else summary["test_by_scene"][s][m]["mAP50-95_pm"]) for s in scenes]
+            ax.bar(np.arange(len(scenes)) + i * w - 0.4 + w / 2, vals, w, label=m)
+        ax.set_xticks(range(len(scenes)), scenes)
+        ax.set_title(title)
+        ax.grid(alpha=.3, axis="y")
+    axes[0].set_ylabel("trên tập test của từng cảnh")
+    axes[1].legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(out / "ap_by_scene.png", dpi=150)
+    plt.close(fig)
+    # 5. hiệu theo cặp (bootstrap CI 95%) theo cảnh
+    pairs = list(next(iter(summary["bootstrap_pairs_by_scene"].values())))
+    keys = [("AP50-95 person", "AP50-95 person"), ("mAP50-95_pm", "mAP50-95 person + motorbike")]
+    fig, axes = plt.subplots(1, 2, figsize=(13, 0.9 + 0.45 * len(pairs) * len(scenes)), sharey=True)
+    for ax, (k, title) in zip(axes, keys):
+        pos, labs, y = [], [], 0.0
+        for s in scenes:
+            for pr in pairs:
+                d = summary["bootstrap_pairs_by_scene"][s][pr].get(k)
+                if d:
+                    lo, hi = d["ci95"]
+                    col = "tab:green" if lo > 0 else "tab:red" if hi < 0 else "tab:gray"
+                    ax.errorbar(d["mean_diff"], y, xerr=[[d["mean_diff"] - lo], [hi - d["mean_diff"]]], fmt="o",
+                                color=col, capsize=3)
+                pos.append(y)
+                labs.append(f"{s}: {pr}")
+                y += 1
+            y += 0.5                      # khoảng trống giữa các cảnh
+        ax.axvline(0, color="k", lw=.8)
+        ax.set_title(f"Hiệu {title} (CI 95% bootstrap theo cặp)", fontsize=9)
+        ax.grid(alpha=.3, axis="x")
+        ax.set_yticks(pos, labs, fontsize=7)
+    axes[0].invert_yaxis()
+    fig.tight_layout()
+    fig.savefig(out / "pair_diffs_by_scene.png", dpi=150)
+    plt.close(fig)
+
+
+def scene_table_md(summary: dict, names: list[str]) -> str:
+    """Bảng markdown theo cảnh: AP và các số ở ngưỡng conf chọn trên val."""
+    L = []
+    for s, by_model in summary["test_by_scene"].items():
+        n_img = summary["scene_sizes"][s]["images"]
+        n_gt = summary["scene_sizes"][s]["instances"]
+        L += [f"### {s} ({n_img} ảnh; " + ", ".join(f"{n} {n_gt[n]}" for n in names) + ")", ""]
+        L += ["| Model | mAP50-95 | mAP50-95 (person+motorbike) | " + " | ".join(f"AP50-95 {n}" for n in names)
+              + " | conf (val) | Recall person | Recall motorbike | MAE đếm person/ảnh | Lệch đếm person/ảnh |",
+              "|---" * (7 + len(names)) + "|"]
+        for m, t in by_model.items():
+            th = summary["threshold_by_scene"][s][m]["per_class"]
+            ap = []
+            for n in names:
+                v = t["per_class"].get(n, {}).get("AP50-95")
+                ap.append("–" if v is None else f"{v:.3f}" + (" *" if n_gt[n] < FEW else ""))
+            L.append(f"| {m} | {t['mAP50-95']:.3f} | {t['mAP50-95_pm']:.3f} | " + " | ".join(ap)
+                     + f" | {summary['conf_from_val'][m]:.3f} | {th['person']['R']:.3f} | {th['motorbike']['R']:.3f}"
+                     + f" | {th['person']['count_MAE_per_img']} | {th['person']['count_bias_per_img']:+} |")
+        L += ["", f"\\* dưới {FEW} instance: không đủ mẫu để kết luận.", ""]
+        L += ["| Hiệu (bootstrap theo cặp) | mAP50-95 (person+motorbike) | AP50-95 person | AP50-95 motorbike |",
+              "|---|---|---|---|"]
+        for pr, d in summary["bootstrap_pairs_by_scene"][s].items():
+            cells = []
+            for k in ("mAP50-95_pm", "AP50-95 person", "AP50-95 motorbike"):
+                x = d.get(k)
+                cells.append("–" if not x else f"{x['mean_diff']:+.3f} [{x['ci95'][0]:+.3f}, {x['ci95'][1]:+.3f}]"
+                             f" P={x['P(a>b)']:.2f}")
+            L.append(f"| {pr} | " + " | ".join(cells) + " |")
+        L.append("")
+    return "\n".join(L)
 
 
 # ---------------------------------------------------------------- main
 def main(argv=None):
     p = get_paths()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--runs-root", type=Path, required=True)
-    ap.add_argument("--data-root", type=Path, default=p["work"] / "datasets" / "gate_v1")
+    ap.add_argument("--preset", choices=list(PRESETS), default="gate_v1",
+                    help="bộ model + cặp so sánh: gate_v1 (exp02-05) hoặc gate_v2 (B0, exp02, exp06, exp07)")
+    ap.add_argument("--runs-root", type=Path, nargs="+", required=True,
+                    help="một hoặc nhiều thư mục runs/ (tìm run ở thư mục đầu tiên có nó)")
+    ap.add_argument("--data-root", type=Path, default=None, help="mặc định <work>/datasets/<preset>")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--imgsz", type=int, default=960)
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--boot", type=int, default=500)
     args = ap.parse_args(argv)
+    models, pairs = PRESETS[args.preset]
+    data_root = args.data_root or p["work"] / "datasets" / args.preset
 
-    names = yaml.safe_load((args.data_root / "data.yaml").read_text(encoding="utf-8"))["names"]
+    names = yaml.safe_load((data_root / "data.yaml").read_text(encoding="utf-8"))["names"]
     nc = len(names)
-    data = {s: load_split(args.data_root, s, names) for s in ("val", "test")}
+    data = {s: load_split(data_root, s, names) for s in ("val", "test")}
+    run_dirs = {m: (find_run(args.runs_root, run) if kind == "run" else None) for m, (run, kind) in models.items()}
     preds, tps = defaultdict(dict), defaultdict(dict)
-    for m, (run, kind) in MODELS.items():
-        w = run if kind == "coco80" else str(args.runs_root / run / "weights" / "best.pt")
+    for m, (run, kind) in models.items():
+        w = run if kind == "coco80" else str(run_dirs[m] / "weights" / "best.pt")
         for s in ("val", "test"):
             print(f"[dự đoán] {m} / {s}", flush=True)
             preds[s][m] = predict(w, kind, data[s], args.imgsz, args.device,
                                   args.out / "preds" / f"{run.replace('.pt', '')}_{s}.npz")
             tps[s][m] = [per_image_tp(g, pr) for g, pr in zip(data[s], preds[s][m])]
 
-    summary = {"test": {}, "test_by_video": {}, "val": {}, "val_by_video": {}, "threshold": {}, "sanity": {}}
+    def table(t):
+        return {"mAP50": round(t["mAP50"], 4), "mAP50-95": round(t["mAP50-95"], 4),
+                "mAP50-95_pm": round(t["mAP50-95_pm"], 4),
+                "per_class": {names[c]: {k: round(v, 4) for k, v in d.items()} for c, d in t["per_class"].items()}}
+
+    summary = {"preset": args.preset, "models": {m: str(run_dirs[m] or r) for m, (r, _) in models.items()},
+               "test": {}, "test_by_video": {}, "val": {}, "val_by_video": {}, "threshold": {}, "sanity": {}}
     for s in ("val", "test"):
         gts = data[s]
         vids = sorted({g["video"] for g in gts}, key=lambda v: int(v[1:]))
-        for m in MODELS:
+        for m in models:
             t = ap_table(gts, preds[s][m], tps[s][m], list(range(len(gts))), nc)
-            summary[s][m] = {"mAP50": round(t["mAP50"], 4), "mAP50-95": round(t["mAP50-95"], 4),
-                             "mAP50-95_pm": round(t["mAP50-95_pm"], 4),
-                             "per_class": {names[c]: {k: round(v, 4) for k, v in d.items()} for c, d in t["per_class"].items()}}
+            summary[s][m] = table(t)
             if s == "val":
                 summary.setdefault("conf_from_val", {})[m] = round(best_f1_conf(t), 3)
             summary[f"{s}_by_video"][m] = {}
@@ -325,37 +479,59 @@ def main(argv=None):
                 tv = ap_table(gts, preds[s][m], tps[s][m], idx, nc)
                 summary[f"{s}_by_video"][m][v] = {"n_img": len(idx), "mAP50": round(tv["mAP50"], 4),
                                                    "mAP50-95": round(tv["mAP50-95"], 4),
-                                                   **{f"AP50 {names[c]}": round(d["AP50"], 4) for c, d in tv["per_class"].items()}}
-    # tự kiểm tra với số của Kaggle
-    for m, (run, kind) in MODELS.items():
-        name = run if kind == "run" else f"baseline0_{run.replace('.pt', '')}_{args.imgsz}_test"
-        f = args.runs_root / name / "test_metrics.json"
-        if f.is_file():
+                                                   **{f"AP50 {names[c]}": round(d["AP50"], 4) for c, d in tv["per_class"].items()},
+                                                   **{f"AP50-95 {names[c]}": round(d["AP50-95"], 4) for c, d in tv["per_class"].items()}}
+    # tự kiểm tra với số ultralytics tính trên Kaggle (test_metrics.json)
+    for m, (run, kind) in models.items():
+        f = (run_dirs[m] / "test_metrics.json") if run_dirs[m] else None
+        if f and f.is_file():
             k = json.loads(f.read_text(encoding="utf-8"))
-            summary["sanity"][m] = {"kaggle_mAP50-95": k["mAP50-95"], "local_mAP50-95": summary["test"][m]["mAP50-95"]}
+            summary["sanity"][m] = {"kaggle_mAP50-95": k["mAP50-95"], "local_mAP50-95": summary["test"][m]["mAP50-95"],
+                                    "note": "Kaggle chấm trên test của dataset lúc train"}
     # ngưỡng conf chọn trên val, áp lên test
-    for m in MODELS:
+    for m in models:
         summary["threshold"][m] = threshold_analysis(data["test"], preds["test"][m], summary["conf_from_val"][m],
                                                      names, args.imgsz)
-    # bootstrap
-    print(f"[bootstrap] {args.boot} lần lấy mẫu lại 120 ảnh test", flush=True)
-    bs = bootstrap(data["test"], preds["test"], tps["test"], nc, args.boot)
-    summary["bootstrap"] = {m: {k: [round(float(np.percentile(v, 2.5)), 4), round(float(np.percentile(v, 97.5)), 4)]
+    gts = data["test"]
+    print(f"[bootstrap] {args.boot} lần lấy mẫu lại {len(gts)} ảnh test", flush=True)
+    bs = bootstrap(gts, preds["test"], tps["test"], nc, args.boot, names=names)
+    summary["bootstrap"] = {m: {k: [round(float(np.nanpercentile(v, 2.5)), 4), round(float(np.nanpercentile(v, 97.5)), 4)]
                                 for k, v in d.items()} for m, d in bs.items()}
-    summary["bootstrap_pairs"] = {}
-    for a, b in PAIRS:
-        d = {}
-        for k in ("mAP50-95", "mAP50-95_pm", "mAP50"):
-            diff = bs[a][k] - bs[b][k]
-            d[k] = {"mean_diff": round(float(diff.mean()), 4),
-                    "ci95": [round(float(np.percentile(diff, 2.5)), 4), round(float(np.percentile(diff, 97.5)), 4)],
-                    "P(a>b)": round(float((diff > 0).mean()), 3)}
-        summary["bootstrap_pairs"][f"{a} - {b}"] = d
+    summary["bootstrap_pairs"] = pair_stats(bs, pairs, ["mAP50-95", "mAP50-95_pm", "mAP50"])
+    # theo cảnh (gate_v2): AP, ngưỡng conf của val, bootstrap theo cặp TRONG từng cảnh
+    scenes = sorted({g["scene"] for g in gts}, key=lambda s: ["gate", "gatehigh", "lane", "basement"].index(s))
+    if len(scenes) > 1:
+        for key in ("test_by_scene", "threshold_by_scene", "bootstrap_by_scene", "bootstrap_pairs_by_scene",
+                    "scene_sizes"):
+            summary[key] = {}
+        for sc in scenes:
+            idx = [i for i, g in enumerate(gts) if g["scene"] == sc]
+            sub = [gts[i] for i in idx]
+            cnt = np.bincount(np.concatenate([g["cls"] for g in sub]), minlength=nc)
+            summary["scene_sizes"][sc] = {"images": len(idx), "instances": {names[c]: int(cnt[c]) for c in range(nc)}}
+            summary["test_by_scene"][sc] = {m: table(ap_table(gts, preds["test"][m], tps["test"][m], idx, nc))
+                                            for m in models}
+            summary["threshold_by_scene"][sc] = {
+                m: threshold_analysis(sub, [preds["test"][m][i] for i in idx], summary["conf_from_val"][m], names,
+                                      args.imgsz) for m in models}
+            print(f"[bootstrap] {sc}: {args.boot} lần lấy mẫu lại {len(idx)} ảnh", flush=True)
+            bsc = bootstrap(gts, preds["test"], tps["test"], nc, args.boot, idx=idx, names=names)
+            summary["bootstrap_by_scene"][sc] = {
+                m: {k: [round(float(np.nanpercentile(v, 2.5)), 4), round(float(np.nanpercentile(v, 97.5)), 4)]
+                    for k, v in d.items() if not np.isnan(v).all()} for m, d in bsc.items()}
+            summary["bootstrap_pairs_by_scene"][sc] = pair_stats(
+                bsc, pairs, ["mAP50-95", "mAP50-95_pm"] + [f"AP50-95 {n}" for n in names if cnt[names.index(n)] >= FEW])
     summary["size_bins_px960"] = SIZE_BINS[:-1]
     summary["density_bins"] = DENSITY_BINS[:-1]
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "analysis.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False), encoding="utf-8")
-    plot_all(summary, args.runs_root, args.out / "figures", names)
+    plot_all(summary, run_dirs, args.out / "figures", names)
+    if "test_by_scene" in summary:
+        tab = p["drive"] / "exports" / "tables" / f"{data_root.name}_test.md"
+        tab.parent.mkdir(parents=True, exist_ok=True)
+        tab.write_text(f"# {data_root.name}: test theo cảnh (sinh bởi scripts/analyze_test.py --preset {args.preset})\n\n"
+                       + scene_table_md(summary, names), encoding="utf-8")
+        print(f"Đã ghi {tab}")
     print(f"Đã ghi {args.out / 'analysis.json'} và {args.out / 'figures'}")
 
 

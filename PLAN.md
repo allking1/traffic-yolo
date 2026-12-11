@@ -116,7 +116,7 @@ Bảo chốt ngày 06/12, sau khi thảo luận ưu nhược điểm:
         - ⚠ **Lần chạy đầu (08/12) lỗi ngay ô 1:** `(kh` → `_IncompleteInputError`. Ô trên Kaggle chỉ còn mảnh `(kh` của dòng chú thích tiếng Việt có dấu, trong khi file gốc vẫn chạy đúng trên IPython 9.19 / Python 3.13. **Đã sửa:** notebook Kaggle chỉ còn 3 ô code ASCII (có test chặn ký tự có dấu); logic chuyển vào `scripts/kaggle_run.py` (kiểm tra môi trường, nối tiếp run cũ, smoke kèm ước tính giờ, 2 hàng đợi, Baseline 0, nén output). Đã chạy thử cả hai mode trên CPU với giả lập Kaggle.
      2. Nếu smoke cho thấy hơn khoảng 30 s/epoch ở 480 ảnh: giảm `epochs` cho **cả 4 config** (ví dụ 150).
      3. ~~Bảo tải output, Claude phân tích.~~ ✅ **Xong 08/12**:
-        - Output ở `DL-traffic-kaggle-output/` (local) và `G:/My Drive/DL-traffic/DL-traffic-kaggle-output/`.
+        - Output ở `DL-traffic-kaggle-output-exp02-05/` (local) và `G:/My Drive/DL-traffic/DL-traffic-kaggle-output/`.
         - Phân tích ở **`docs/exp02_05_results.md`** (`scripts/analyze_test.py`, dữ liệu ở Drive `exports/analysis_gate_v1/`). EXPERIMENTS.md đã điền.
         - Test mAP50-95: B0 0.33/0.35, **exp02 v8s COCO 0.544**, exp03 26s COCO 0.524, exp04 v8s scratch 0.431, exp05 26s scratch 0.417.
         - Kết luận chính: fine-tune +0.17–0.21 (dồn vào cảnh tối và đông); COCO hơn scratch +0.10–0.12 (bicycle mất nhiều nhất); v8s và 26s hòa ở person/motorbike; 26s chậm hơn trên T4; ở conf chọn trên val, exp03 đếm theo ảnh sát nhất.
@@ -161,11 +161,17 @@ Bảo chốt ngày 06/12, sau khi thảo luận ưu nhược điểm:
      - **gate_v2** (`work/datasets/gate_v2`, Drive `datasets/gate_v2.zip`, md5 `8bf73345…a7c1`): train 700 / val 155 / test 320. Nhãn 685 ảnh cũ giống hệt gate_v1. Manifest có cột `scene`. Kèm danh sách `train_ctrl480.txt` (260 ảnh cổng, seed 0, chia theo tỉ lệ từng video, cộng 220 ảnh lối giữ xe) và `test_{gate,gatehigh,basement}.txt` cùng các `data_*.yaml`.
      - Code: `configs/experiments/exp06.yaml`, `exp07.yaml` (khóa mới `data_yaml`); `kaggle_run.py --exps`; notebook Kaggle có `EXPS`. Hướng dẫn chạy: `docs/kaggle_guide.md` (Save & Run All (Commit)).
      - Config exp06/07 commit **trước** khi xem bất kỳ kết quả nào trên v12 hay tầng hầm.
+   - ✅ **Câu hỏi 2 xong (12/12):** [`docs/exp06_07_results.md`](docs/exp06_07_results.md).
+     - Kaggle: exp06 142 epoch / 54 phút, exp07 106 epoch / 32 phút. Output ở `DL-traffic_kaggle_output-exp06-07/`.
+     - Số chính thức theo cảnh (`eval_test.py --scenes`, tái lập đúng số Kaggle của exp02 và B0 trên test cổng). Bootstrap theo cặp, theo ảnh và theo khối 30 s (`analyze_test.py --preset gate_v2`, `block_bootstrap.py`). Conf chọn trên val gate_v2.
+     - **Kết quả:** exp06 hơn exp02 ở mọi cảnh. AP50-95 person: tầng hầm +0.053 (CI theo khối [+0.033, +0.060]), cổng góc cao +0.023, cổng +0.007 (không quên). Cơ chế: FP nền trên vật tĩnh lạ giảm 2–5 lần; đếm người ở v12 lệch từ +4.7 còn +0.25 mỗi ảnh.
+     - exp07: đa dạng giúp tầng hầm nhưng mất khoảng 0.01 ở cảnh cổng; exp06 hơn exp07 ở mọi cảnh.
+     - **B0 COCO vẫn tốt nhất ở tầng hầm** (person 0.809): fine-tune trên cảnh cổng làm model chuyên hóa.
+     - Nghi sót nhãn xe máy đỗ ở tập test tầng hầm.
    - **Việc tiếp theo:**
-     1. ☁ Bảo tạo dataset Kaggle Private `gate-v2`, chạy Commit exp06 + exp07 (khoảng 1 giờ), giải nén output vào `DL-traffic-kaggle-output-exp06_07/`.
-     2. 🖥 Code chấm theo cảnh (`eval_test --scenes`, bootstrap CI theo cặp, conf chọn trên val) và zero-shot exp02 theo video (câu 1); `audit_labels` tùy chọn.
-     3. Phân tích câu 2, viết `docs/exp06_07_results.md`, `docs/newscene_zeroshot.md`, `docs/dataset_gate_v2.md`, EXPERIMENTS.md.
-     4. Bước đếm (F/I) vẫn là ưu tiên cao nhất.
+     1. 🖥 Câu hỏi 1: zero-shot exp02 theo từng video (v11, v15, v16, v12, tầng hầm) kèm exp03, B0 v8s và B0 26s → `docs/newscene_zeroshot.md`. Gợi ý đã thấy: trên v16, exp02 (0.359) thua cả B0 (0.406).
+     2. **Bước đếm (F/I) dùng exp06** (conf ban đầu 0.467, chỉnh theo sai số đếm). Đây vẫn là ưu tiên cao nhất.
+     3. Tùy chọn: sửa nhãn tầng hầm (version 3) và chấm lại cả 4 model; `docs/dataset_gate_v2.md`; `audit_labels`.
 
 ---
 

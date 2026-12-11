@@ -20,6 +20,17 @@ AP từng lớp ghi theo thứ tự person / bicycle / motorbike. Phân tích đ
 | exp04_y8s_960_gatev1_scratch | 08/12 | Như exp02, khởi tạo ngẫu nhiên | 0.675 | 0.431 | 0.872 / 0.323 / 0.831 | 0.525 / 0.250 / 0.518 | 51 phút (200 epoch, tốt nhất ep 164) | Kém COCO 0.12 mAP50-95; mất nhiều nhất ở bicycle (56% bị nhận thành xe máy) |
 | exp05_y26s_960_gatev1_scratch | 08/12 | Như exp03, khởi tạo ngẫu nhiên | 0.688 | 0.417 | 0.863 / 0.382 / 0.820 | 0.504 / 0.258 / 0.488 | 75 phút (200 epoch, tốt nhất ep 172) | Kém COCO 0.10; khi train từ đầu, person + motorbike kém exp04 0.028 |
 
+### gate_v2 (từ 11/12): thêm dữ liệu lối giữ xe; số trên test **theo cảnh**, imgsz 960, `model.val`
+
+Câu hỏi 2 (PLAN.md mục 0.9). Có 3 tập test: cổng (v6 + v9, 120 ảnh), **cổng góc cao** (v12, 100 ảnh, lệch gần), **tầng hầm** (v13 + v14, 100 ảnh, lệch xa, chỉ 4 xe đạp nên không dùng AP bicycle). Mỗi ô ghi AP50-95 person / mAP50-95 person + motorbike. Phân tích đầy đủ, kèm bootstrap CI: [docs/exp06_07_results.md](docs/exp06_07_results.md).
+
+| Run | Ngày | Thay đổi so với exp02 | Cổng | Cổng góc cao | Tầng hầm | Thời gian | Nhận xét |
+|---|---|---|---|---|---|---|---|
+| baseline0_yolov8s_960 | 11/12 | COCO, không train | 0.439 / 0.362 | 0.533 / 0.471 | **0.809 / 0.797** | – | Tốt nhất ở tầng hầm (camera ngang giống COCO); kém xa ở hai cảnh cổng |
+| exp02_y8s_960_gatev1_coco | 08/12 | (mốc) 480 ảnh cổng | 0.608 / 0.590 | 0.661 / 0.654 | 0.689 / 0.707 | 32 phút | Ở cảnh lạ báo nhầm nhiều vật tĩnh (lá cọ, chậu cây, thùng rác); đếm dư người +4.7/ảnh ở v12 |
+| exp06_y8s_960_gatev2_coco | 11/12 | + 220 ảnh lối giữ xe (train 700) | **0.614 / 0.600** | **0.683 / 0.664** | 0.742 / 0.769 | 54 phút (142 epoch, tốt nhất ep 92) | Hơn exp02 ở mọi cảnh; tầng hầm +0.053 person (CI theo khối [+0.033, +0.060]); FP nền giảm 2–5 lần; đếm người ở v12 lệch +0.25/ảnh |
+| exp07_y8s_960_gatev2ctrl480_coco | 11/12 | 480 ảnh = 260 ảnh cổng + 220 ảnh lối giữ xe | 0.597 / 0.580 | 0.672 / 0.647 | 0.726 / 0.734 | 32 phút (106 epoch, tốt nhất ep 56) | Đối chứng cùng số ảnh: giúp tầng hầm (+0.037 person), mất khoảng 0.01 ở cảnh cổng; exp06 hơn exp07 ở mọi cảnh |
+
 ## Ghi chú
 
 ### baseline0: COCO YOLO11s trên video 3, đoạn 60–68 giây, stride 2, chạy trên CPU (02/12)
