@@ -168,8 +168,13 @@ Bảo chốt ngày 06/12, sau khi thảo luận ưu nhược điểm:
      - exp07: đa dạng giúp tầng hầm nhưng mất khoảng 0.01 ở cảnh cổng; exp06 hơn exp07 ở mọi cảnh.
      - **B0 COCO vẫn tốt nhất ở tầng hầm** (person 0.809): fine-tune trên cảnh cổng làm model chuyên hóa.
      - Nghi sót nhãn xe máy đỗ ở tập test tầng hầm.
+   - ✅ **Câu hỏi 1 xong (12/12):** [`docs/newscene_zeroshot.md`](docs/newscene_zeroshot.md) (`scripts/eval_newscene.py`).
+     - exp02 zero-shot, mAP50-95 person + motorbike: cổng 0.590 → v12 0.650 (đổi góc máy: **không rớt**) → lối giữ xe 0.47–0.53 (**rớt 0.06–0.12**, lợi thế so với COCO co từ +0.23 về −0.03 đến +0.07) → tầng hầm: COCO tốt hơn (−0.09).
+     - Người gần như không rớt (AP 0.62–0.68) nhưng FP tăng, nên đếm dư 27–33%. Xe máy rớt từ 0.57 xuống 0.29–0.38.
+     - **Xe đạp sụp từ 0.43 xuống 0.10–0.19, kém cả B0.** Xe đạp nhìn ngang bị gọi là xe máy: quên kiến thức ở lớp hiếm (73 mẫu train).
+     - Ánh sáng không phải nguyên nhân chính; nguyên nhân là góc nhìn và thành phần vật thể.
    - **Việc tiếp theo:**
-     1. 🖥 Câu hỏi 1: zero-shot exp02 theo từng video (v11, v15, v16, v12, tầng hầm) kèm exp03, B0 v8s và B0 26s → `docs/newscene_zeroshot.md`. Gợi ý đã thấy: trên v16, exp02 (0.359) thua cả B0 (0.406).
+     1. ~~Câu hỏi 1~~ (xong).
      2. **Bước đếm (F/I) dùng exp06** (conf ban đầu 0.467, chỉnh theo sai số đếm). Đây vẫn là ưu tiên cao nhất.
      3. Tùy chọn: sửa nhãn tầng hầm (version 3) và chấm lại cả 4 model; `docs/dataset_gate_v2.md`; `audit_labels`.
 

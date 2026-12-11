@@ -79,3 +79,14 @@ def test_block_keys_group_by_video_and_window():
     gts = [{"name": n, "video": n.split("_")[0]} for n in ("v13_a", "v13_b", "v13_c", "v14_a")]
     t = {"v13_a": 3.0, "v13_b": 29.0, "v13_c": 31.0, "v14_a": 3.0}
     assert bb.blocks_of(gts, t, 30) == [("v13", 0), ("v13", 0), ("v13", 1), ("v14", 0)]
+
+
+def test_newscene_groups_cover_new_videos_once():
+    """Câu hỏi 1: mỗi video mới ở đúng một nhóm; nhóm gate là test gate_v1 (v6 + v9); 4 model đều có sẵn."""
+    import eval_newscene as en
+    vids = [v for vs, _ in en.GROUPS.values() for v in vs]
+    assert sorted(vids) == sorted(["v6", "v9", "v11", "v12", "v13", "v14", "v15", "v16"])
+    imgs = [{"video": v} for v in ("v1", "v6", "v11", "v13", "v14", "v16")]
+    g = en.select_groups(imgs)
+    assert g["gate"] == [1] and g["lane_day"] == [2] and g["basement"] == [3, 4] and g["lane_night"] == [5]
+    assert all(m in at.MODELS for m in en.MODELS) and all(a in en.MODELS and b in en.MODELS for a, b in en.PAIRS)

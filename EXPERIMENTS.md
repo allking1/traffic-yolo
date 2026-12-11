@@ -31,6 +31,17 @@ Câu hỏi 2 (PLAN.md mục 0.9). Có 3 tập test: cổng (v6 + v9, 120 ảnh),
 | exp06_y8s_960_gatev2_coco | 11/12 | + 220 ảnh lối giữ xe (train 700) | **0.614 / 0.600** | **0.683 / 0.664** | 0.742 / 0.769 | 54 phút (142 epoch, tốt nhất ep 92) | Hơn exp02 ở mọi cảnh; tầng hầm +0.053 person (CI theo khối [+0.033, +0.060]); FP nền giảm 2–5 lần; đếm người ở v12 lệch +0.25/ảnh |
 | exp07_y8s_960_gatev2ctrl480_coco | 11/12 | 480 ảnh = 260 ảnh cổng + 220 ảnh lối giữ xe | 0.597 / 0.580 | 0.672 / 0.647 | 0.726 / 0.734 | 32 phút (106 epoch, tốt nhất ep 56) | Đối chứng cùng số ảnh: giúp tầng hầm (+0.037 person), mất khoảng 0.01 ở cảnh cổng; exp06 hơn exp07 ở mọi cảnh |
 
+### Zero-shot trên video mới (câu hỏi 1, 12/12): không train, chấm model có sẵn theo từng video
+
+mAP50-95 person + motorbike (dự đoán local; thấp hơn `model.val` khoảng 0.01). Phân tích đầy đủ: [docs/newscene_zeroshot.md](docs/newscene_zeroshot.md).
+
+| Model | Cổng v6+v9 | Cổng góc cao v12 | Lối giữ xe sáng v11 | Lối giữ xe chạng vạng v15 | Lối giữ xe tối v16 | Tầng hầm v13+v14 | Nhận xét |
+|---|---|---|---|---|---|---|---|
+| B0 v8s COCO | 0.360 | 0.468 | 0.495 | 0.455 | 0.446 | 0.799 | Nhận xe đạp tốt hơn exp02 ở mọi video lối giữ xe |
+| B0 26s COCO | 0.363 | 0.502 | **0.532** | 0.504 | 0.476 | **0.814** | Tốt nhất ở v11 và tầng hầm |
+| exp02 v8s fine-tune | **0.590** | 0.650 | 0.472 | **0.529** | **0.487** | 0.711 | Không rớt khi đổi góc máy; rớt 0.06–0.12 khi đổi bối cảnh; xe đạp sụp (0.10–0.19) |
+| exp03 26s fine-tune | 0.585 | **0.657** | 0.498 | 0.509 | 0.476 | 0.727 | Hỏng cùng kiểu exp02; chênh ±0.03 tùy video |
+
 ## Ghi chú
 
 ### baseline0: COCO YOLO11s trên video 3, đoạn 60–68 giây, stride 2, chạy trên CPU (02/12)
