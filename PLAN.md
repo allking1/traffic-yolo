@@ -536,6 +536,12 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
   - `weights/` chuẩn hóa (bản gốc trên Drive `exports/weights/`); video v11–v16 cũng đã chép lên Drive `videos/`;
   - `docs/team_setup.md`, `scripts/check_setup.py`, `run_demo.bat`, `requirements-intel.txt`.
 
+**Giao diện bản 3 (11/12): đổi thông số khi đang chạy, lưu cấu hình, gợi ý cho mọi video.**
+- Ô **⚡** (số ảnh hiển thị, phát đúng tốc độ, hiện ID/vết/conf) áp dụng ngay lúc đang chạy. Ô **↻** (mọi ô còn lại, cả vạch/ROI) không áp dụng giữa chừng vì model, tracker, bộ đếm đã khởi tạo theo chúng; đổi thì hiện khung vàng liệt kê ô đã đổi, nút Chạy đổi thành **↻ Chạy lại** (lần cũ dừng, vẫn ghi file).
+- **💾 Lưu cấu hình** theo video (`work/demo/saved/`), tự nạp lại khi chọn video; **↺ Khôi phục gợi ý**.
+- k, c ghi theo giây trong gợi ý, đổi ra frame theo fps và stride; đổi stride thì k, c tự đổi theo.
+- **Gợi ý cho cả 16 video** (`configs/count_presets.yaml`, cách chọn và bảng ở `docs/count_presets.md`): `scripts/tune_line.py` track 180 s đầu mỗi video, đặt vạch mồi ngang lối đi chính, thử 25 vị trí/góc, chọn theo "lượt sạch" (lượt − 2 × quay đầu − 0,5 × đứt gần vạch, lấy nhỏ nhất qua 3 giá trị m), rồi chọn c, m trong vùng ổn định và k lớn nhất giữ ≥ 98% số lượt. **Chưa có đếm tay**: đây là tiêu chí thay thế; bước I phải chấm lại bằng sai số thật.
+
 Kế hoạch gốc (giữ để đối chiếu):
 - Viết `src/gatecount/counting.py`:
   - Điểm neo là **tâm cạnh đáy box**. Đếm khi điểm đó **đổi phía** so với vạch, có phân biệt chiều vào và ra.
@@ -613,6 +619,8 @@ Kế hoạch gốc (giữ để đối chiếu):
 ---
 
 ## 9. Việc còn treo và câu hỏi cần hỏi Bảo ở đầu phiên mới
+
+**Giao diện bản 3: xong và đã commit 11/12** (mục 6F). Gợi ý vạch, k, c, m có đủ 16 video (`docs/count_presets.md`); quỹ đạo 180 s đầu mỗi video ở `work/tune/` (không commit), dùng lại được cho bước I. **Còn hỏi Bảo:** ở lối giữ xe D7 (v11, v15, v16), chiều VÀO đang đặt là "đi lên phía trên ảnh". Đó có phải là đi vào bãi giữ xe không? Nếu ngược thì đổi hướng `lane` trong `SCENE_IN` của `scripts/tune_line.py` và chạy lại script.
 
 0. **Repo GitHub đang public, nhưng ảnh trong `docs/figures/` có học sinh** (ảnh ROI, camera trôi, hình exp01; ảnh cắt cận mặt ở `docs/figures/labeling/` chưa commit). Lần commit ngày 06/12 bị chặn vì lý do này. Hai lựa chọn đã đưa cho Bảo, **chưa có trả lời**:
    - để ảnh có người ngoài repo (trên Drive `exports/figures/`) và gỡ khỏi repo (lịch sử git vẫn còn, trừ khi viết lại lịch sử);

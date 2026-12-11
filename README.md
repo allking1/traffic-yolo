@@ -14,6 +14,7 @@ Giao diện local có hai chức năng: **mật độ** (số người, xe máy,
 - Mở: bấm đúp `run_demo.bat` (Windows), hoặc `python -X utf8 app/demo.py` rồi vào http://127.0.0.1:7860.
 - Cách dùng, ý nghĩa từng ô, cơ chế đếm: [docs/demo_guide.md](docs/demo_guide.md) (cũng có trong tab "❓ Hướng dẫn").
 - Kiểm tra máy: `python -X utf8 scripts/check_setup.py`.
+- Video có ★ đã có sẵn vạch, ROI, k, c, m gợi ý ([docs/count_presets.md](docs/count_presets.md)); nút 💾 lưu cấu hình riêng của bạn cho từng video.
 
 ## Cách làm việc
 
@@ -45,6 +46,7 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 | `scripts/train.py` | Train theo `configs/experiments/expNN.yaml` (có các chế độ `--smoke` và `--resume`) |
 | `scripts/track_video.py` | Detect và chạy ByteTrack trên video, xuất video đã vẽ box kèm CSV các track |
 | `scripts/count_video.py` | Đếm lượt qua vạch / thống kê box theo frame không cần giao diện; `--from-tracks` đếm lại nhanh để tinh chỉnh |
+| `scripts/tune_line.py` | Tìm vạch đếm và k, c, m gợi ý cho từng video từ quỹ đạo đã track; ghi `configs/count_presets.yaml` và `docs/count_presets.md` |
 | `scripts/check_setup.py` | Kiểm tra máy đã đủ thư viện, thiết bị, trọng số, video để chạy giao diện chưa |
 | `scripts/make_colab_notebook.py` | Sinh `notebooks/colab_train.ipynb`. **Không sửa notebook bằng tay**: sửa script này rồi chạy lại |
 

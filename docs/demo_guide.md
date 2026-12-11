@@ -31,7 +31,7 @@ Khi cửa sổ lệnh hiện `Running on local URL: http://127.0.0.1:7860`, mở
 ### A2. Bốn bước sử dụng
 
 1. **Cột trái, mục ① Model:** chọn model. Mở "Thông tin model" để xem model được train trên dữ liệu nào: **D3** = cổng trường, **D7** = nhà giữ xe, **C8** = tầng hầm. Mục này cũng ghi model chưa từng thấy cảnh nào, và điểm test của từng cảnh. Mặc định là **exp06**, model tốt nhất.
-2. **Mục ② Video:** chọn video trong thư mục `video/`, hoặc kéo thả một video vào. Giao diện tự gợi ý stride theo fps của video.
+2. **Mục ② Video:** chọn video trong thư mục `video/`, hoặc kéo thả một video vào. Video có dấu **★** đã có **cấu hình gợi ý**: chọn là có ngay vạch đếm, ROI, k, c, m (xem mục A3b và A7). Nếu bạn đã từng bấm **💾 Lưu cấu hình** cho video đó thì giao diện nạp bản bạn đã lưu.
 3. **Mục ③ Thiết bị & tốc độ:** để "Tự động". Máy có GPU sẽ tự dùng GPU. Bấm **"Áp dụng cấu hình gợi ý"** để có thông số chạy mượt cho máy của bạn.
 4. **Bên phải, chọn tab:**
    - **① Vẽ vạch:** chọn frame bằng thanh trượt, rồi click **2 điểm** trên ảnh để tạo **vạch đếm**. Mũi tên vàng chỉ phía **VÀO**; bấm "⇄ Đảo chiều" nếu muốn đổi. Có thể vẽ thêm **ROI** (vùng quan tâm, nhiều điểm) hoặc bấm "Nạp ROI có sẵn".
@@ -56,9 +56,32 @@ Khi cửa sổ lệnh hiện `Running on local URL: http://127.0.0.1:7860`, mở
 | **Hiện ID / vết / conf** | Vẽ số ID của track, đường đi gần đây, điểm tin cậy lên ảnh | Tắt bớt nếu ảnh rối |
 | **Tạo video phát lại** | Ghi video kết quả (H.264) để xem lại mượt khi xong | Bật |
 | **Frame dùng để vẽ** | Frame làm nền để vẽ vạch và ROI. Khi bật bù rung, đây cũng là mốc để căn camera | Chọn frame nhìn rõ lối đi |
-| **k** (tab ③) | Track phải xuất hiện ít nhất k frame xử lý thì lượt qua vạch mới được tính. Lọc các box chớp nháy | 5 |
-| **c** (tab ③) | Điểm chân phải ở phía bên kia ít nhất c frame liên tiếp thì mới xác nhận là đã qua | 2 |
-| **m** (tab ③) | Nửa bề rộng **dải trễ** (vùng tô vàng quanh vạch), tính bằng px. Đứng trong dải thì chưa tính là đã qua | 0 = tự động (1% chiều cao ảnh, khoảng 11 px ở video 1080p) |
+| **k** (tab ③) | Track phải xuất hiện ít nhất k frame xử lý thì lượt qua vạch mới được tính. Lọc các box chớp nháy | Theo gợi ý của video (★), thường 0,8–1,5 s. Dòng dưới các ô ghi k, c đổi ra **giây** |
+| **c** (tab ③) | Điểm chân phải ở phía bên kia ít nhất c frame liên tiếp thì mới xác nhận là đã qua | Theo gợi ý, 0,2–0,3 s (2–3 frame ở 10 frame xử lý/giây). Không đặt 1 frame: như vậy là bỏ bước xác nhận |
+| **m** (tab ③) | Nửa bề rộng **dải trễ** (vùng tô vàng quanh vạch), tính bằng px. Đứng trong dải thì chưa tính là đã qua | Theo gợi ý; 0 = tự động (1% chiều cao ảnh, khoảng 11 px ở video 1080p) |
+
+**k và c đếm theo frame xử lý, nên phụ thuộc stride.** k = 5 frame là 0,5 s nếu xử lý 10 frame mỗi giây, nhưng chỉ 0,08 s nếu máy GPU mạnh xử lý 60 frame mỗi giây. Vì vậy khi bạn đổi stride (hoặc bấm "Áp dụng cấu hình gợi ý"), giao diện **tự đổi k, c** để giữ nguyên số giây.
+
+### A3b. Đổi thông số khi video đang chạy, nút Chạy lại / Lưu / Khôi phục
+
+Mỗi ô có một ký hiệu:
+
+| Ký hiệu | Ô | Đổi khi đang chạy thì sao |
+|---|---|---|
+| **⚡ áp dụng ngay** | Số ảnh hiển thị mỗi giây, Phát đúng tốc độ video, Hiện ID / vết / conf | Có hiệu lực ngay ở frame tiếp theo. Các ô này chỉ đổi **phần xem**, không đổi kết quả đếm |
+| **↻ cần chạy lại** | Model, thiết bị, imgsz, stride, conf, bắt đầu / độ dài, tô đen ROI, tạo video, k, c, m, bù rung, vạch, ROI, frame vẽ | Lần đang chạy **vẫn dùng giá trị cũ**: model, tracker và bộ đếm đã được khởi tạo theo các giá trị đó. Đổi giữa chừng mà áp dụng luôn thì nửa đầu đếm theo một kiểu, nửa sau một kiểu, số liệu không còn ý nghĩa. Giao diện hiện **khung vàng liệt kê ô đã đổi** (ví dụ "k 15 → 8") |
+
+Các nút:
+
+| Nút | Làm gì |
+|---|---|
+| **▶ Chạy** / **↻ Chạy lại (áp dụng thông số mới)** | Khi đang chạy, nút ▶ Chạy đổi thành ↻ Chạy lại. Bấm vào thì lần cũ dừng (file kết quả tới lúc đó vẫn được ghi) và chạy lại **từ đầu** với các thông số đang hiển thị |
+| **⏹ Dừng** | Dừng, giữ kết quả tới frame hiện tại |
+| **💾 Lưu cấu hình** | Lưu mọi ô, vạch, ROI và frame vẽ của video đang chọn vào `work/demo/saved/<tên video>.json`. Lần sau chọn video này, giao diện tự nạp lại đúng như vậy. Mỗi video một bản lưu; lưu lần nữa sẽ ghi đè |
+| **↺ Khôi phục gợi ý** | Bỏ qua bản đã lưu, đưa mọi ô về **cấu hình gợi ý** của video (vạch, ROI, k, c, m) và của thiết bị (imgsz, stride, số ảnh hiển thị) |
+| **Áp dụng cấu hình gợi ý cho thiết bị này** | Chỉ đặt lại imgsz, stride, số ảnh hiển thị theo thiết bị (k, c tự đổi theo stride). Không đụng tới vạch |
+
+Khung xanh dưới mục ② cho biết cấu hình đang dùng lấy từ đâu: **★ gợi ý**, **💾 bạn đã lưu** (kèm thời điểm lưu), hoặc **mặc định** (video chưa có gợi ý, cần tự vẽ vạch).
 | **Bù rung camera** (tab ③) | Camera cầm tay hoặc chân máy bị trôi thì vạch được dời theo cảnh, nên vẫn nằm đúng chỗ | Bật với video của nhóm (camera có trôi) |
 
 ### A4. Giải thích các số hiển thị
@@ -138,6 +161,7 @@ Nút **"Áp dụng cấu hình gợi ý"** tự đặt các giá trị trên. Vi
 - **Tránh** chỗ người hoặc xe đứng chờ (ngay cổng lúc ùn), và chỗ rẽ hoặc vòng quanh bồn cây.
 - Vạch chỉ cần dài vừa chắn hết lối cần đếm. Đi vòng qua đầu mút vạch thì không bị đếm.
 - **Tự kiểm tra:** sau khi chạy, nếu "Track quay đầu" nhiều, hoặc tăng m mà số đếm thay đổi mạnh, thì vạch đang đặt ở chỗ chưa tốt.
+- **Vạch gợi ý (★)** cho cả 16 video được chọn bằng `scripts/tune_line.py`: đặt một vạch mồi ngang lối đi chính, thử 25 vị trí và góc quanh đó trên quỹ đạo thật của 180 giây đầu, rồi giữ vạch có nhiều lượt "sạch" nhất (ít track quay đầu, ít track đứt ngay tại vạch, ít phụ thuộc m). Cách chọn, bảng kết quả và giới hạn (chưa có đếm tay để chấm sai số thật) ở `docs/count_presets.md`.
 
 ### A8. Xử lý sự cố
 

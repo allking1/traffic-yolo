@@ -85,6 +85,9 @@ class Registry:
                 return m
         raise KeyError(f"Không có model '{key}' trong configs/models.yaml")
 
+    def keys(self) -> list[str]:
+        return [m.key for m in self.models]
+
     @property
     def default(self) -> ModelSpec:
         return next(m for m in self.models if m.default)

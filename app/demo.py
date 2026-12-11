@@ -9,6 +9,13 @@ nên cùng run_config.json thì giao diện và CLI ra cùng con số. Hướng 
 
 Hiển thị nhẹ: model xử lý đủ mọi frame (theo stride), nhưng ảnh chỉ gửi lên trình duyệt tối đa N lần/giây,
 bảng 2 lần/giây, biểu đồ 1 lần/giây — trình duyệt không vẽ kịp 15-30 ảnh lớn mỗi giây.
+
+Đổi thông số khi đang chạy:
+  - ⚡ áp dụng ngay (chỉ ảnh hưởng phần xem): số ảnh hiển thị/giây, phát đúng tốc độ, hiện ID / vết / conf.
+  - ↻ cần chạy lại (ảnh hưởng kết quả: model, tracker, bộ đếm đã khởi tạo theo chúng): mọi thông số còn lại.
+    Đổi một thông số loại này khi đang chạy -> hiện cảnh báo liệt kê thông số đã đổi; bấm "↻ Chạy lại" để
+    dừng lần cũ và chạy lại từ đầu với thông số mới.
+Mỗi video có cấu hình gợi ý (configs/count_presets.yaml) và cấu hình người dùng tự lưu (work/demo/saved/).
 """
 from __future__ import annotations
 
@@ -32,6 +39,8 @@ from gatecount.analyzer import (CLASS_VI, CountJob, DetectJob, RunConfig, draw_l
 from gatecount.counting import GROUP_VI, GROUPS, Line  # noqa: E402
 from gatecount.devices import detect_devices, resolve_device, suggest  # noqa: E402
 from gatecount.models import ModelSpec, load_registry  # noqa: E402
+from gatecount.presets import (frames_for, load_presets, load_user, preset_for, save_user, saved_path,  # noqa: E402
+                               seconds_for)  # noqa: E402
 
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
 SETUP_W = 1280          # cỡ ảnh để vẽ vạch / ROI
@@ -39,8 +48,28 @@ OUT_ROOT = REPO / "work" / "demo"
 GUIDE = REPO / "docs" / "demo_guide.md"
 CUSTOM = "__custom__"
 REG = load_registry()
-STOP: dict[str, bool] = {}   # cờ Dừng theo phiên trình duyệt
 TABLE_EVERY_S, PLOT_EVERY_S = 0.5, 1.0
+RUN_LABEL, RERUN_LABEL = "▶ Chạy", "↻ Chạy lại (áp dụng thông số mới)"
+
+# Trạng thái theo phiên trình duyệt (session_hash). Mỗi lần bấm Chạy lấy một số thứ tự mới: lần chạy cũ thấy số
+# đã đổi thì tự dừng (đây là cách "Chạy lại" dừng lần cũ). STOP[sid] = số thứ tự của lần chạy bị bấm Dừng.
+RUN: dict[str, int] = {}
+STOP: dict[str, int] = {}
+LIVE: dict[str, dict] = {}       # thông số ⚡ áp dụng ngay, vòng lặp đọc mỗi frame
+RUNNING: dict[str, dict] = {}    # {"mode", "vals"}: thông số của lần đang chạy, để báo thông số nào đã đổi
+
+# Tên các ô điều khiển, đúng thứ tự `params` trong build_ui (hàm chạy nhận theo thứ tự này).
+PARAMS = ["model", "custom", "device", "imgsz", "stride", "conf", "start", "duration", "roi_blackout", "save_video",
+          "disp_fps", "realtime", "show_ids", "show_trails", "show_conf", "k", "confirm", "margin", "stabilize"]
+LIVE_KEYS = ["disp_fps", "realtime", "show_ids", "show_trails", "show_conf"]
+RESTART_COMMON = ["model", "custom", "device", "imgsz", "stride", "conf", "start", "duration", "roi_blackout",
+                  "save_video", "roi"]
+RESTART = {"detect": RESTART_COMMON, "count": RESTART_COMMON + ["k", "confirm", "margin", "stabilize", "line",
+                                                                 "frame_idx"]}
+LABEL = {"model": "model", "custom": "file .pt", "device": "thiết bị", "imgsz": "imgsz", "stride": "stride",
+         "conf": "conf", "start": "bắt đầu", "duration": "độ dài", "roi_blackout": "tô đen ngoài ROI",
+         "save_video": "tạo video phát lại", "k": "k", "confirm": "c", "margin": "m", "stabilize": "bù rung",
+         "line": "vạch", "roi": "ROI", "frame_idx": "frame vẽ (mốc bù rung)"}
 
 CSS = """
 .step-title {font-weight: 700; font-size: 1.05rem; margin: 6px 0 2px 0;}
@@ -55,6 +84,10 @@ CSS = """
 .bar {height: 8px; border-radius: 4px; background: var(--border-color-primary); overflow: hidden; margin: 4px 0;}
 .bar > div {height: 100%; background: #2563eb;}
 .warn {color: #b45309;}
+.pending {border-left: 4px solid #f59e0b; background: rgba(245, 158, 11, .10); padding: 8px 10px; border-radius: 6px;
+          margin: 4px 0;}
+.cfgsrc {font-size: .9rem; border-left: 4px solid #2563eb; background: rgba(37, 99, 235, .07); padding: 6px 10px;
+         border-radius: 6px;}
 """
 
 
@@ -76,11 +109,17 @@ def resolve_spec(key: str, custom_path: str) -> ModelSpec:
     return spec
 
 
-def on_model(key):
+def model_card(key):
     if key == CUSTOM:
-        return gr.update(visible=True), "Nhập đường dẫn file .pt rồi bấm ra ngoài ô.", gr.update()
-    m = REG.get(key)
-    return gr.update(visible=False), m.describe_md(REG.test_columns), m.conf
+        return "Nhập đường dẫn file .pt rồi bấm ra ngoài ô."
+    return REG.get(key).describe_md(REG.test_columns)
+
+
+def on_model(key):
+    """Người dùng đổi model (sự kiện .input): conf về ngưỡng gợi ý của model đó."""
+    if key == CUSTOM:
+        return gr.update(visible=True), model_card(key), gr.update()
+    return gr.update(visible=False), model_card(key), REG.get(key).conf
 
 
 def on_custom(path):
@@ -93,18 +132,41 @@ def device_choices():
     return [(f"Tự động — {devs[0].label}", "auto")] + [(d.label, d.key) for d in devs]
 
 
+def video_fps(st) -> float:
+    return st["meta"]["fps"] if st.get("meta") else 30.0
+
+
 def device_hint(dev_key, st):
     d = resolve_device(dev_key)
-    fps = st["meta"]["fps"] if st.get("meta") else 30.0
+    fps = video_fps(st)
     s = suggest(d.kind, fps)
     return (f"**Đang dùng:** {d.label}  \n**Gợi ý** (video {fps:.0f} fps): imgsz **{s['imgsz']}** · stride **{s['stride']}** · "
             f"hiển thị **{s['display_fps']}** ảnh/giây. {s['note']}")
 
 
-def apply_suggestion(dev_key, st):
+def kc_text(k, confirm, stride, st):
+    fps = video_fps(st)
+    eff = fps / max(1, int(stride))
+    return (f"k = {int(k)} frame ≈ **{seconds_for(k, fps, stride):.2f} s** · c = {int(confirm)} frame ≈ "
+            f"**{seconds_for(confirm, fps, stride):.2f} s** (video {fps:.0f} fps, stride {int(stride)} → "
+            f"{eff:.0f} frame xử lý/giây). Đổi stride thì k, c tự đổi theo để giữ nguyên số giây.")
+
+
+def rescale_kc(new_stride, k, confirm, st):
+    """Người dùng đổi stride: đổi k, c (đếm theo frame xử lý) để giữ nguyên số giây."""
+    fps = video_fps(st)
+    old = st.get("stride_prev") or new_stride
+    k2 = frames_for(seconds_for(k, fps, old), fps, new_stride)
+    c2 = frames_for(seconds_for(confirm, fps, old), fps, new_stride)
+    st["stride_prev"] = int(new_stride)
+    return st, k2, c2, kc_text(k2, c2, new_stride, st)
+
+
+def apply_suggestion(dev_key, k, confirm, st):
     d = resolve_device(dev_key)
-    s = suggest(d.kind, st["meta"]["fps"] if st.get("meta") else 30.0)
-    return str(s["imgsz"]), s["stride"], s["display_fps"]
+    s = suggest(d.kind, video_fps(st))
+    st, k2, c2, txt = rescale_kc(s["stride"], k, confirm, st)
+    return str(s["imgsz"]), s["stride"], s["display_fps"], st, k2, c2, txt
 
 
 # ====================================================================== video + vẽ vạch / ROI
@@ -113,13 +175,14 @@ def local_videos() -> list[tuple[str, str]]:
     d = REPO / "video"
     if not d.is_dir():
         return []
-    return [(p.name, str(p)) for p in sorted(d.iterdir(), key=lambda x: (len(x.stem), x.stem))
-            if p.suffix.lower() in VIDEO_EXT]
+    presets = load_presets()
+    return [(p.name + ("  ★ có gợi ý" if preset_for(p, presets) else ""), str(p))
+            for p in sorted(d.iterdir(), key=lambda x: (len(x.stem), x.stem)) if p.suffix.lower() in VIDEO_EXT]
 
 
 def empty_state():
     return {"video": None, "meta": None, "frame_idx": 0, "base": None, "scale": 1.0, "line": [], "roi": [],
-            "margin": None}
+            "margin": None, "stride_prev": None, "cfg_src": ""}
 
 
 def render_setup(st):
@@ -162,27 +225,16 @@ def video_info(st):
     return f"**{Path(st['video']).name}** · {m['w']}×{m['h']} · {m['fps']:.0f} fps · {m['duration']:.0f} s"
 
 
-def load_video(path, st, dev_key):
-    if not path:
-        return st, None, describe_setup(st), "", gr.update(), gr.update(), gr.update()
-    path = str(path)
-    st = empty_state()
-    st.update(video=path, meta=video_meta(path), base=read_frame(path, 0))
+def set_frame(st, idx: int):
+    st["frame_idx"] = int(idx)
+    st["base"] = read_frame(st["video"], int(idx))
     st["scale"] = st["base"].shape[1] / min(SETUP_W, st["base"].shape[1])
-    s = suggest(resolve_device(dev_key).kind, st["meta"]["fps"])
-    return (st, render_setup(st), describe_setup(st), video_info(st),
-            gr.update(maximum=max(0, st["meta"]["frames"] - 1), value=0), s["stride"], device_hint(dev_key, st))
-
-
-def on_upload(file, st, dev_key):
-    return load_video(getattr(file, "name", file), st, dev_key)
 
 
 def on_frame(idx, st):
     if st["video"] is None:
         return st, None, describe_setup(st)
-    st["frame_idx"] = int(idx)
-    st["base"] = read_frame(st["video"], int(idx))
+    set_frame(st, idx)
     return st, render_setup(st), describe_setup(st)
 
 
@@ -213,10 +265,14 @@ flip_line = _edit(lambda st: st.update(line=st["line"][::-1]) if len(st["line"])
 def load_preset_roi(st):
     if st["base"] is None:
         raise gr.Error("Chưa chọn video")
-    poly = preset_roi(st["video"], st["base"])
-    if poly is None:
-        raise gr.Error("Video này chưa khai báo ROI trong configs/videos.yaml — hãy click để vẽ ROI.")
-    st["roi"] = [[float(x), float(y)] for x, y in poly]
+    p = preset_for(st["video"], load_presets())
+    if p and p.roi and p.ref_frame == st["frame_idx"]:
+        st["roi"] = [list(map(float, q)) for q in p.roi]
+    else:
+        poly = preset_roi(st["video"], st["base"])
+        if poly is None:
+            raise gr.Error("Video này chưa khai báo ROI trong configs/videos.yaml — hãy click để vẽ ROI.")
+        st["roi"] = [[float(x), float(y)] for x, y in poly]
     return st, render_setup(st), describe_setup(st)
 
 
@@ -225,20 +281,197 @@ def on_margin(margin, st):
     return st, render_setup(st)
 
 
-# ====================================================================== chạy chung
-def build_cfg(st, key, custom, dev_key, imgsz, conf, stride, start, duration, realtime, roi_blackout,
-              show_ids, show_trails, show_conf, save_video, **extra) -> RunConfig:
+# ====================================================================== cấu hình: gợi ý / đã lưu / mặc định
+def suggested_values(st, dev_key) -> tuple[dict, str]:
+    """Cấu hình gợi ý cho video đang chọn trên thiết bị đang chọn (+ mô tả nguồn gốc)."""
+    fps = video_fps(st)
+    dev = resolve_device(dev_key)
+    s = suggest(dev.kind, fps)
+    p = preset_for(st["video"], load_presets()) if st["video"] else None
+    model_key = (p.model if p and p.model in REG.keys() else REG.default.key)
+    k_sec, c_sec = (p.k_sec, p.confirm_sec) if p else (0.5, 0.2)
+    v = {"model": model_key, "custom": "", "device": dev_key, "imgsz": str(s["imgsz"]), "stride": s["stride"],
+         "conf": REG.get(model_key).conf, "start": 0, "duration": 0, "roi_blackout": False, "save_video": True,
+         "disp_fps": s["display_fps"], "realtime": True, "show_ids": True, "show_trails": True, "show_conf": False,
+         "k": frames_for(k_sec, fps, s["stride"]), "confirm": frames_for(c_sec, fps, s["stride"]),
+         "margin": round(p.margin_px, 1) if p and p.margin_px else 0, "stabilize": True,
+         "line": [list(map(float, q)) for q in p.line] if p and p.line else [],
+         "roi": [list(map(float, q)) for q in p.roi] if p and p.roi else None,
+         "frame_idx": int(p.ref_frame) if p else 0}
+    if p:
+        src = (f"★ **Cấu hình gợi ý cho video này** — {p.inside or 'vạch đã đặt sẵn'}. k {k_sec:g} s, c {c_sec:g} s, "
+               f"m {p.margin_px:.0f} px. {p.note}")
+    else:
+        src = "**Mặc định** — video này chưa có gợi ý: hãy vẽ vạch ở tab ①."
+    return v, src
+
+
+def apply_values(v: dict, st, src: str):
+    """Đưa một bộ giá trị lên mọi ô điều khiển + vạch/ROI/frame vẽ. Trả về theo thứ tự CFG_OUT."""
+    if st["video"] is not None:
+        idx = min(int(v.get("frame_idx", 0)), max(0, st["meta"]["frames"] - 1))
+        if idx != st["frame_idx"] or st["base"] is None:
+            set_frame(st, idx)
+        st["line"] = [list(map(float, q)) for q in (v.get("line") or [])][:2]
+        if v.get("roi"):
+            st["roi"] = [list(map(float, q)) for q in v["roi"]]
+        else:                                            # gợi ý không ghi ROI -> ROI khai báo sẵn nếu có
+            poly = preset_roi(st["video"], st["base"]) if v.get("roi") is None else None
+            st["roi"] = [[float(x), float(y)] for x, y in poly] if poly else []
+    st["margin"] = float(v["margin"]) if v.get("margin") else None
+    st["stride_prev"] = int(v["stride"])
+    st["cfg_src"] = src
+    dev_key = v["device"] if v["device"] in [c[1] for c in device_choices()] else "auto"
+    model_key = v["model"] if v["model"] in REG.keys() + [CUSTOM] else REG.default.key
+    vals = [model_key, gr.update(value=v.get("custom", ""), visible=model_key == CUSTOM), model_card(model_key),
+            dev_key, device_hint(dev_key, st), str(v["imgsz"]), int(v["stride"]), float(v["conf"]),
+            float(v["start"]), float(v["duration"]), bool(v["roi_blackout"]), bool(v["save_video"]),
+            int(v["disp_fps"]), bool(v["realtime"]), bool(v["show_ids"]), bool(v["show_trails"]),
+            bool(v["show_conf"]), int(v["k"]), int(v["confirm"]), float(v["margin"] or 0), bool(v["stabilize"]),
+            kc_text(v["k"], v["confirm"], v["stride"], st)]
+    frame_upd = (gr.update(maximum=max(0, st["meta"]["frames"] - 1), value=st["frame_idx"]) if st["meta"]
+                 else gr.update())
+    return (*vals, frame_upd, st, render_setup(st), describe_setup(st), cfg_src_html(st), video_info(st))
+
+
+def cfg_src_html(st):
+    return f"<div class='cfgsrc'>{gr_md(st['cfg_src'])}</div>" if st.get("cfg_src") else ""
+
+
+def gr_md(s: str) -> str:
+    """Markdown đậm tối thiểu cho ô HTML (**x** -> <b>x</b>)."""
+    parts = s.split("**")
+    return "".join(f"<b>{p}</b>" if i % 2 else p for i, p in enumerate(parts))
+
+
+def load_video(path, st, dev_key):
+    """Chọn video: nạp cấu hình đã lưu cho video này, nếu không có thì cấu hình gợi ý, không có nữa thì mặc định."""
+    if not path:
+        return tuple(gr.update() for _ in range(28))
+    path = str(path)
+    st = empty_state()
+    st.update(video=path, meta=video_meta(path))
+    saved = load_user(path)
+    if saved:
+        v, _ = suggested_values(st, dev_key)
+        v.update({k: saved[k] for k in v if k in saved})
+        src = (f"💾 **Cấu hình bạn đã lưu** lúc {saved.get('saved_at', '?')} (file {saved_path(path).name}). "
+               f"Muốn dùng gợi ý thì bấm ↺ Khôi phục gợi ý.")
+        return apply_values(v, st, src)
+    v, src = suggested_values(st, dev_key)
+    return apply_values(v, st, src)
+
+
+def on_upload(file, st, dev_key):
+    return load_video(getattr(file, "name", file), st, dev_key)
+
+
+def reset_to_suggested(st, dev_key):
     if st["video"] is None:
         raise gr.Error("Chưa chọn video (cột trái, mục ②).")
-    spec = resolve_spec(key, custom)
-    dev = resolve_device(dev_key)
+    v, src = suggested_values(st, dev_key)
+    return apply_values(v, st, src)
+
+
+def save_config(st, *vals):
+    if st["video"] is None:
+        raise gr.Error("Chưa chọn video (cột trái, mục ②).")
+    v = dict(zip(PARAMS, vals))
+    v.update(line=st["line"], roi=st["roi"] if len(st["roi"]) >= 3 else [], frame_idx=st["frame_idx"])
+    p = save_user(st["video"], v)
+    st["cfg_src"] = (f"💾 **Đã lưu** lúc {datetime.now():%H:%M:%S} → work/demo/saved/{p.name}. Lần sau chọn video "
+                     f"này sẽ tự nạp lại đúng các thông số, vạch và ROI này.")
+    return st, cfg_src_html(st)
+
+
+# ====================================================================== chạy chung
+def build_cfg(st, v: dict, **extra) -> RunConfig:
+    if st["video"] is None:
+        raise gr.Error("Chưa chọn video (cột trái, mục ②).")
+    spec = resolve_spec(v["model"], v["custom"])
+    dev = resolve_device(v["device"])
     roi = st["roi"] if len(st["roi"]) >= 3 else None
-    return RunConfig(weights=str(spec.path), conf=float(conf), model_key=spec.key, imgsz=int(imgsz),
-                     stride=int(stride), start=float(start or 0), duration=float(duration or 0), roi=roi,
-                     roi_blackout=bool(roi_blackout and roi), backend=dev.backend, device=dev.device,
-                     ref_frame=st["frame_idx"], realtime=bool(realtime), show_ids=bool(show_ids),
-                     show_trails=bool(show_trails), show_conf=bool(show_conf), save_video=bool(save_video),
-                     out_width=1280, **extra)
+    return RunConfig(weights=str(spec.path), conf=float(v["conf"]), model_key=spec.key, imgsz=int(v["imgsz"]),
+                     stride=int(v["stride"]), start=float(v["start"] or 0), duration=float(v["duration"] or 0),
+                     roi=roi, roi_blackout=bool(v["roi_blackout"] and roi), backend=dev.backend, device=dev.device,
+                     ref_frame=st["frame_idx"], realtime=bool(v["realtime"]), show_ids=bool(v["show_ids"]),
+                     show_trails=bool(v["show_trails"]), show_conf=bool(v["show_conf"]),
+                     save_video=bool(v["save_video"]), out_width=1280, **extra)
+
+
+def restart_snapshot(mode: str, st, v: dict) -> dict:
+    """Giá trị các thông số ↻ cần chạy lại (để so khi người dùng đổi trong lúc chạy)."""
+    cur = {**v, "line": [[round(a) for a in p] for p in st["line"]],
+           "roi": [[round(a) for a in p] for p in st["roi"]], "frame_idx": st["frame_idx"]}
+    out = {}
+    for key in RESTART[mode]:
+        val = cur.get(key)
+        out[key] = round(float(val), 4) if isinstance(val, (int, float)) and not isinstance(val, bool) else val
+    return out
+
+
+def show_val(key, val):
+    if key in ("line", "roi"):
+        return "đã sửa"
+    if key == "model":
+        return REG.get(val).key if val in REG.keys() else str(val)
+    if isinstance(val, bool):
+        return "bật" if val else "tắt"
+    if isinstance(val, float):
+        return f"{val:g}"
+    return str(val)
+
+
+def pending_html(sid, st, v: dict) -> str:
+    run = RUNNING.get(sid)
+    if not run:
+        return ""
+    now = restart_snapshot(run["mode"], st, v)
+    diff = [k for k in RESTART[run["mode"]] if now.get(k) != run["vals"].get(k)]
+    if not diff:
+        return ""
+    items = ", ".join(f"<b>{LABEL[k]}</b>" + ("" if k in ("line", "roi") else
+                                              f" {show_val(k, run['vals'][k])} → {show_val(k, now[k])}")
+                      for k in diff)
+    return (f"<div class='pending'>⚠ Đã đổi khi đang chạy: {items}.<br>Lần chạy hiện tại <b>vẫn dùng thông số cũ</b> "
+            f"(model, tracker, bộ đếm đã khởi tạo theo chúng). Bấm <b>{RERUN_LABEL}</b> để chạy lại từ đầu với thông "
+            f"số mới, hoặc trả lại giá trị cũ.</div>")
+
+
+def on_param_change(st, *vals, request: gr.Request):
+    """Mọi thay đổi thông số / vạch / ROI: báo ở tab đang chạy nếu thông số ↻ khác lần đang chạy."""
+    sid = request.session_hash
+    html = pending_html(sid, st, dict(zip(PARAMS, vals)))
+    mode = (RUNNING.get(sid) or {}).get("mode")
+    return (html if mode == "detect" else ""), (html if mode == "count" else "")
+
+
+def set_live(disp_fps, realtime, show_ids, show_trails, show_conf, request: gr.Request):
+    LIVE[request.session_hash] = {"disp_fps": disp_fps, "realtime": realtime, "show_ids": show_ids,
+                                  "show_trails": show_trails, "show_conf": show_conf}
+
+
+def apply_live(sid, job, th):
+    lv = LIVE.get(sid)
+    if not lv:
+        return
+    job.cfg.realtime = bool(lv["realtime"])
+    job.cfg.show_ids, job.cfg.show_trails, job.cfg.show_conf = (bool(lv["show_ids"]), bool(lv["show_trails"]),
+                                                                bool(lv["show_conf"]))
+    th.set_fps(lv["disp_fps"])
+
+
+def start_run(sid, mode, st, v):
+    my = RUN.get(sid, 0) + 1
+    RUN[sid] = my
+    RUNNING[sid] = {"mode": mode, "vals": restart_snapshot(mode, st, v), "token": my}
+    LIVE[sid] = {k: v[k] for k in LIVE_KEYS}
+    return my
+
+
+def end_run(sid, my):
+    if RUNNING.get(sid, {}).get("token") == my:
+        RUNNING.pop(sid, None)
 
 
 def out_dir(mode, video):
@@ -282,8 +515,11 @@ class Throttle:
     """Quyết định lần cập nhật nào được gửi lên trình duyệt (ảnh / bảng / biểu đồ)."""
 
     def __init__(self, disp_fps: float):
-        self.img_dt = 1.0 / max(1.0, float(disp_fps))
+        self.set_fps(disp_fps)
         self.last = {"img": 0.0, "tbl": 0.0, "plot": 0.0}
+
+    def set_fps(self, disp_fps: float) -> None:
+        self.img_dt = 1.0 / max(1.0, float(disp_fps))
 
     def due(self, now: float, force_tbl: bool = False) -> tuple[bool, bool, bool]:
         img = now - self.last["img"] >= self.img_dt
@@ -296,31 +532,37 @@ class Throttle:
 
 
 # ====================================================================== tab Mật độ
-def run_detect(st, key, custom, dev_key, imgsz, conf, stride, start, duration, realtime, roi_blackout,
-               show_ids, show_trails, show_conf, save_video, disp_fps, request: gr.Request):
+def run_detect(st, *vals, request: gr.Request):
     sid = request.session_hash
-    STOP[sid] = False
-    cfg = build_cfg(st, key, custom, dev_key, imgsz, conf, stride, start, duration, realtime, roi_blackout,
-                    show_ids, show_trails, show_conf, save_video)
-    dev_label = resolve_device(dev_key).label
+    v = dict(zip(PARAMS, vals))
+    cfg = build_cfg(st, v)
+    my = start_run(sid, "detect", st, v)
+    superseded = lambda: RUN.get(sid) != my          # noqa: E731  bấm Chạy lại -> lần này dừng, không ghi đè giao diện
+    dev_label = resolve_device(v["device"]).label
     keep = gr.update()
-    yield (keep, wait_html(f"Đang nạp model trên {dev_label}… (lần đầu với GPU Intel mất 10–20 giây)"),
-           keep, keep, keep, None, None)
-    job = DetectJob(st["video"], cfg, out_dir("detect", st["video"]))
-    total = total_seconds(st, start, duration)
-    th = Throttle(disp_fps)
-    for step in job.run(should_stop=lambda: STOP.get(sid, False)):
-        if step.done:
-            yield (rgb(step.vis), status_html(step, dev_label, total), detect_kpis(job), detect_plot(job.rows),
-                   summary_table(job), str(step.outputs["video"]) if "video" in step.outputs else None,
-                   [str(p) for p in step.outputs.values()])
-            return
-        img, tbl, plot = th.due(time.time())
-        if not (img or tbl):
-            continue
-        yield (rgb(step.vis) if img else keep, status_html(step, dev_label, total) if tbl else keep,
-               detect_kpis(job) if tbl else keep, detect_plot(job.rows) if plot else keep,
-               summary_table(job) if plot else keep, keep, keep)
+    try:
+        yield (keep, wait_html(f"Đang nạp model trên {dev_label}… (lần đầu với GPU Intel mất 10–20 giây)"),
+               keep, keep, keep, None, None, gr.update(value=RERUN_LABEL), "")
+        job = DetectJob(st["video"], cfg, out_dir("detect", st["video"]))
+        total = total_seconds(st, v["start"], v["duration"])
+        th = Throttle(v["disp_fps"])
+        for step in job.run(should_stop=lambda: superseded() or STOP.get(sid) == my):
+            if superseded():
+                continue                                  # để job tự kết thúc và ghi file, không cập nhật giao diện
+            apply_live(sid, job, th)
+            if step.done:
+                yield (rgb(step.vis), status_html(step, dev_label, total), detect_kpis(job), detect_plot(job.rows),
+                       summary_table(job), str(step.outputs["video"]) if "video" in step.outputs else None,
+                       [str(p) for p in step.outputs.values()], gr.update(value=RUN_LABEL), "")
+                return
+            img, tbl, plot = th.due(time.time())
+            if not (img or tbl):
+                continue
+            yield (rgb(step.vis) if img else keep, status_html(step, dev_label, total) if tbl else keep,
+                   detect_kpis(job) if tbl else keep, detect_plot(job.rows) if plot else keep,
+                   summary_table(job) if plot else keep, keep, keep, keep, keep)
+    finally:
+        end_run(sid, my)
 
 
 def detect_kpis(job):
@@ -356,38 +598,44 @@ def summary_table(job):
 
 
 # ====================================================================== tab Lưu lượng
-def run_count(st, key, custom, dev_key, imgsz, conf, stride, start, duration, realtime, roi_blackout,
-              show_ids, show_trails, show_conf, save_video, disp_fps, k, confirm, margin, stabilize,
-              request: gr.Request):
+def run_count(st, *vals, request: gr.Request):
     if len(st["line"]) != 2:
-        raise gr.Error("Chưa có vạch: sang tab ① Vẽ vạch, click 2 điểm trên ảnh.")
+        raise gr.Error("Chưa có vạch: sang tab ① Vẽ vạch, click 2 điểm trên ảnh (hoặc ↺ Khôi phục gợi ý).")
     sid = request.session_hash
-    STOP[sid] = False
+    v = dict(zip(PARAMS, vals))
     line = Line(tuple(st["line"][0]), tuple(st["line"][1])).to_dict()
-    cfg = build_cfg(st, key, custom, dev_key, imgsz, conf, stride, start, duration, realtime, roi_blackout,
-                    show_ids, show_trails, show_conf, save_video, line=line, k=int(k), confirm=int(confirm),
-                    margin=float(margin) if margin else None, stabilize=bool(stabilize))
-    dev_label = resolve_device(dev_key).label
+    cfg = build_cfg(st, v, line=line, k=int(v["k"]), confirm=int(v["confirm"]),
+                    margin=float(v["margin"]) if v["margin"] else None, stabilize=bool(v["stabilize"]))
+    my = start_run(sid, "count", st, v)
+    superseded = lambda: RUN.get(sid) != my          # noqa: E731
+    dev_label = resolve_device(v["device"]).label
     keep = gr.update()
-    yield (keep, wait_html(f"Đang nạp model trên {dev_label}… (lần đầu với GPU Intel mất 10–20 giây)"),
-           keep, keep, keep, keep, None, None)
-    job = CountJob(st["video"], cfg, out_dir("count", st["video"]))
-    total = total_seconds(st, start, duration)
-    th = Throttle(disp_fps)
-    for step in job.run(should_stop=lambda: STOP.get(sid, False)):
-        extra = f" · bù rung lỗi {job.stab.n_fail} lần" if job.stab and job.stab.n_fail else ""
-        if step.done:
-            yield (rgb(step.vis), status_html(step, dev_label, total, extra), count_kpis(job), counts_table(job),
-                   events_table(job), count_plot(job, step.t),
-                   str(step.outputs["video"]) if "video" in step.outputs else None,
-                   [str(p) for p in step.outputs.values()])
-            return
-        img, tbl, plot = th.due(time.time(), force_tbl=bool(step.new_events))
-        if not (img or tbl):
-            continue
-        yield (rgb(step.vis) if img else keep, status_html(step, dev_label, total, extra) if tbl else keep,
-               count_kpis(job) if tbl else keep, counts_table(job) if tbl else keep,
-               events_table(job) if tbl else keep, count_plot(job, step.t) if plot else keep, keep, keep)
+    try:
+        yield (keep, wait_html(f"Đang nạp model trên {dev_label}… (lần đầu với GPU Intel mất 10–20 giây)"),
+               keep, keep, keep, keep, None, None, gr.update(value=RERUN_LABEL), "")
+        job = CountJob(st["video"], cfg, out_dir("count", st["video"]))
+        total = total_seconds(st, v["start"], v["duration"])
+        th = Throttle(v["disp_fps"])
+        for step in job.run(should_stop=lambda: superseded() or STOP.get(sid) == my):
+            if superseded():
+                continue
+            apply_live(sid, job, th)
+            extra = f" · bù rung lỗi {job.stab.n_fail} lần" if job.stab and job.stab.n_fail else ""
+            if step.done:
+                yield (rgb(step.vis), status_html(step, dev_label, total, extra), count_kpis(job), counts_table(job),
+                       events_table(job), count_plot(job, step.t),
+                       str(step.outputs["video"]) if "video" in step.outputs else None,
+                       [str(p) for p in step.outputs.values()], gr.update(value=RUN_LABEL), "")
+                return
+            img, tbl, plot = th.due(time.time(), force_tbl=bool(step.new_events))
+            if not (img or tbl):
+                continue
+            yield (rgb(step.vis) if img else keep, status_html(step, dev_label, total, extra) if tbl else keep,
+                   count_kpis(job) if tbl else keep, counts_table(job) if tbl else keep,
+                   events_table(job) if tbl else keep, count_plot(job, step.t) if plot else keep, keep, keep,
+                   keep, keep)
+    finally:
+        end_run(sid, my)
 
 
 def _sum(job, groups):
@@ -444,8 +692,38 @@ def count_plot(job, t_now: float):
 
 
 def stop(request: gr.Request):
-    STOP[request.session_hash] = True
-    return wait_html("Đang dừng… kết quả tới frame hiện tại vẫn được lưu.")
+    sid = request.session_hash
+    if sid in RUNNING:
+        STOP[sid] = RUNNING[sid]["token"]
+        return wait_html("Đang dừng… kết quả tới frame hiện tại vẫn được lưu.")
+    return gr.update()
+
+
+def gradio_fn(fn):
+    """Bọc hàm (st, *vals, request=...) thành hàm có chữ ký tường minh (st, <19 thông số>, request): Gradio chỉ
+    truyền gr.Request cho tham số vị trí có chú thích kiểu, không truyền vào tham số keyword sau *args."""
+    import inspect
+    P = inspect.Parameter
+    want_req = "request" in inspect.signature(fn).parameters
+    sig = [P("st", P.POSITIONAL_OR_KEYWORD)] + [P(n, P.POSITIONAL_OR_KEYWORD) for n in PARAMS]
+    if want_req:
+        sig.append(P("request", P.POSITIONAL_OR_KEYWORD, annotation=gr.Request))
+
+    def split(args):
+        return (args[:-1], {"request": args[-1]}) if want_req else (args, {})
+
+    if inspect.isgeneratorfunction(fn):
+        def wrapper(*args):
+            a, kw = split(args)
+            yield from fn(*a, **kw)
+    else:
+        def wrapper(*args):
+            a, kw = split(args)
+            return fn(*a, **kw)
+    wrapper.__signature__ = inspect.Signature(sig)
+    wrapper.__annotations__ = {"request": gr.Request} if want_req else {}
+    wrapper.__name__ = fn.__name__
+    return wrapper
 
 
 # ====================================================================== bố cục
@@ -462,7 +740,8 @@ def help_markdown() -> str:
 HEADER = """<div style="padding:4px 0 2px 0">
 <div style="font-size:1.6rem;font-weight:800">Đếm người & phương tiện bằng YOLO</div>
 <div style="opacity:.8">Làm theo các bước ① → ④ ở cột trái, vẽ vạch ở tab ①, rồi chạy tab ② <b>Mật độ</b> hoặc
-③ <b>Lưu lượng</b>. Không rõ ô nào: xem tab <b>❓ Hướng dẫn</b>.
+③ <b>Lưu lượng</b>. Video có ★ đã có sẵn vạch và thông số gợi ý. Ô có <b>⚡</b> đổi lúc đang chạy là áp dụng ngay;
+ô có <b>↻</b> cần bấm <i>Chạy lại</i>. Không rõ ô nào: xem tab <b>❓ Hướng dẫn</b>.
 Dữ liệu: <b>D3</b> = cổng · <b>D7</b> = nhà giữ xe · <b>C8</b> = tầng hầm.</div></div>"""
 
 COUNT_HELP = """**Cách đếm:** điểm chân (tâm cạnh đáy box) đi hết qua **dải vàng** quanh vạch và ở phía bên kia ≥ **c** frame
@@ -480,43 +759,47 @@ def build_ui():
         with gr.Row(equal_height=False):
             # ------------------------------------------------ cột trái: thiết lập
             with gr.Column(scale=4, min_width=330):
-                gr.HTML("<div class='step-title'>① Model</div>")
+                gr.HTML("<div class='step-title'>① Model ↻</div>")
                 model = gr.Dropdown(model_choices(), value=default.key, show_label=False)
                 custom = gr.Textbox(label="Đường dẫn file .pt", visible=False)
                 with gr.Accordion("Thông tin model (dữ liệu train, điểm test)", open=False):
                     card = gr.Markdown(default.describe_md(REG.test_columns))
 
                 gr.HTML("<div class='step-title'>② Video</div>")
-                vid_local = gr.Dropdown(local_videos(), value=None, label="Video có sẵn (thư mục video/)")
+                vid_local = gr.Dropdown(local_videos(), value=None, label="Video có sẵn (thư mục video/, ★ = có gợi ý)")
                 vid_up = gr.File(label="…hoặc kéo thả video vào đây", file_types=["video"], height=120)
                 vid_info = gr.Markdown()
+                cfg_src = gr.HTML()
+                with gr.Row():
+                    b_save = gr.Button("💾 Lưu cấu hình", size="sm")
+                    b_reset = gr.Button("↺ Khôi phục gợi ý", size="sm")
 
                 gr.HTML("<div class='step-title'>③ Thiết bị & tốc độ</div>")
-                device = gr.Dropdown(device_choices(), value="auto", label="Thiết bị chạy model",
+                device = gr.Dropdown(device_choices(), value="auto", label="Thiết bị chạy model ↻",
                                      info="Tự động = thiết bị nhanh nhất trên máy (GPU nếu có)")
                 dev_md = gr.Markdown(device_hint("auto", empty_state()))
-                b_sug = gr.Button("Áp dụng cấu hình gợi ý", size="sm")
+                b_sug = gr.Button("Áp dụng cấu hình gợi ý cho thiết bị này", size="sm")
                 with gr.Row():
-                    imgsz = gr.Dropdown(["640", "960", "1280"], value=str(sug["imgsz"]), label="imgsz",
+                    imgsz = gr.Dropdown(["640", "960", "1280"], value=str(sug["imgsz"]), label="imgsz ↻",
                                         info="960 = cỡ lúc train; 640 nhanh gấp đôi")
-                    stride = gr.Slider(1, 10, value=sug["stride"], step=1, label="stride",
+                    stride = gr.Slider(1, 12, value=sug["stride"], step=1, label="stride ↻",
                                        info="xử lý 1 frame mỗi n frame")
-                disp_fps = gr.Slider(1, 30, value=sug["display_fps"], step=1, label="Số ảnh hiển thị mỗi giây",
+                disp_fps = gr.Slider(1, 30, value=sug["display_fps"], step=1, label="Số ảnh hiển thị mỗi giây ⚡",
                                      info="chỉ ảnh hưởng phần xem; cao quá trình duyệt giật")
-                realtime = gr.Checkbox(True, label="Phát đúng tốc độ video (máy nhanh thì chờ, không tua nhanh)")
+                realtime = gr.Checkbox(True, label="Phát đúng tốc độ video ⚡ (máy nhanh thì chờ, không tua nhanh)")
 
                 with gr.Accordion("④ Nâng cao", open=False):
-                    conf = gr.Slider(0.01, 0.95, value=default.conf, step=0.001, label="conf (ngưỡng tin cậy)",
+                    conf = gr.Slider(0.01, 0.95, value=default.conf, step=0.001, label="conf (ngưỡng tin cậy) ↻",
                                      info="mặc định = ngưỡng F1 trên val của model")
                     with gr.Row():
-                        start = gr.Number(0, label="Bắt đầu (giây)")
-                        duration = gr.Number(0, label="Độ dài (giây, 0 = hết video)")
-                    roi_blackout = gr.Checkbox(False, label="Tô đen ngoài ROI trước khi detect")
+                        start = gr.Number(0, label="Bắt đầu (giây) ↻")
+                        duration = gr.Number(0, label="Độ dài (giây, 0 = hết video) ↻")
+                    roi_blackout = gr.Checkbox(False, label="Tô đen ngoài ROI trước khi detect ↻")
                     with gr.Row():
-                        show_ids = gr.Checkbox(True, label="Hiện ID")
-                        show_trails = gr.Checkbox(True, label="Hiện vết di chuyển")
-                        show_conf = gr.Checkbox(False, label="Hiện conf (tab ②)")
-                    save_video = gr.Checkbox(True, label="Tạo video phát lại khi xong (H.264)")
+                        show_ids = gr.Checkbox(True, label="Hiện ID ⚡")
+                        show_trails = gr.Checkbox(True, label="Hiện vết ⚡")
+                        show_conf = gr.Checkbox(False, label="Hiện conf ⚡ (tab ②)")
+                    save_video = gr.Checkbox(True, label="Tạo video phát lại khi xong (H.264) ↻")
 
             # ------------------------------------------------ cột phải: các tab
             with gr.Column(scale=8):
@@ -524,9 +807,9 @@ def build_ui():
                     with gr.Tab("① Vẽ vạch"):
                         gr.Markdown("Click **2 điểm** để tạo vạch đếm (mũi tên vàng = phía **VÀO**, vùng tô vàng = "
                                     "**dải trễ**). Chuyển sang *Vùng ROI* để click nhiều điểm khoanh vùng quan tâm "
-                                    "(không bắt buộc).")
+                                    "(không bắt buộc). Video có ★ đã được đặt sẵn vạch gợi ý.")
                         setup_img = gr.Image(show_label=False, interactive=False, format="jpeg", height=520)
-                        frame_sl = gr.Slider(0, 1, value=0, step=1, label="Frame dùng để vẽ (cũng là mốc bù rung)")
+                        frame_sl = gr.Slider(0, 1, value=0, step=1, label="Frame dùng để vẽ (cũng là mốc bù rung) ↻")
                         with gr.Row():
                             draw_mode = gr.Radio(["Vạch đếm (2 điểm)", "Vùng ROI (nhiều điểm)"],
                                                  value="Vạch đếm (2 điểm)", show_label=False, scale=2)
@@ -542,8 +825,9 @@ def build_ui():
                         gr.Markdown("Đếm số người, xe máy, xe đạp **đang có trong từng frame** (nếu đã vẽ ROI thì "
                                     "chỉ đếm trong ROI). Đây là *mật độ*, không phải lưu lượng.")
                         with gr.Row():
-                            d_run = gr.Button("▶ Chạy", variant="primary")
+                            d_run = gr.Button(RUN_LABEL, variant="primary")
                             d_stop = gr.Button("⏹ Dừng")
+                        d_pending = gr.HTML()
                         d_status = gr.HTML()
                         d_kpi = gr.HTML()
                         d_img = gr.Image(show_label=False, interactive=False, format="jpeg", height=540)
@@ -558,16 +842,18 @@ def build_ui():
                     with gr.Tab("③ Lưu lượng"):
                         gr.Markdown(COUNT_HELP)
                         with gr.Row():
-                            k = gr.Slider(1, 30, value=5, step=1, label="k – số frame tối thiểu",
+                            k = gr.Slider(1, 60, value=5, step=1, label="k – số frame tối thiểu ↻",
                                           info="lọc box chớp nháy")
-                            confirm = gr.Slider(1, 10, value=2, step=1, label="c – số frame xác nhận",
+                            confirm = gr.Slider(1, 30, value=2, step=1, label="c – số frame xác nhận ↻",
                                                 info="ở phía mới ≥ c frame")
-                            margin = gr.Number(0, label="m – nửa bề rộng dải trễ (px)",
+                            margin = gr.Number(0, label="m – nửa bề rộng dải trễ (px) ↻",
                                                info="0 = tự động (1% chiều cao)")
-                            stabilize = gr.Checkbox(True, label="Bù rung camera")
+                            stabilize = gr.Checkbox(True, label="Bù rung camera ↻")
+                        kc_md = gr.Markdown(kc_text(5, 2, sug["stride"], empty_state()))
                         with gr.Row():
-                            c_run = gr.Button("▶ Chạy", variant="primary")
+                            c_run = gr.Button(RUN_LABEL, variant="primary")
                             c_stop = gr.Button("⏹ Dừng")
+                        c_pending = gr.HTML()
                         c_status = gr.HTML()
                         c_kpi = gr.HTML()
                         c_img = gr.Image(show_label=False, interactive=False, format="jpeg", height=540)
@@ -586,29 +872,51 @@ def build_ui():
                         gr.Markdown(help_markdown())
 
         # ---- sự kiện
-        model.change(on_model, model, [custom, card, conf])
+        params = [model, custom, device, imgsz, stride, conf, start, duration, roi_blackout, save_video,
+                  disp_fps, realtime, show_ids, show_trails, show_conf, k, confirm, margin, stabilize]
+        assert len(params) == len(PARAMS)
+        pending_out = [d_pending, c_pending]
+
+        def then_pending(ev):
+            """Sau mọi sự kiện sửa vạch / ROI / thông số: cập nhật cảnh báo "đã đổi khi đang chạy"."""
+            return ev.then(gradio_fn(on_param_change), [st] + params, pending_out, queue=False, show_progress="hidden")
+
+        model.input(on_model, model, [custom, card, conf])
         custom.blur(on_custom, custom, card)
         setup_out = [st, setup_img, setup_info]
-        load_out = setup_out + [vid_info, frame_sl, stride, dev_md]
-        vid_local.change(load_video, [vid_local, st, device], load_out)
-        vid_up.upload(on_upload, [vid_up, st, device], load_out)
+        cfg_out = [model, custom, card, device, dev_md, imgsz, stride, conf, start, duration, roi_blackout,
+                   save_video, disp_fps, realtime, show_ids, show_trails, show_conf, k, confirm, margin, stabilize,
+                   kc_md, frame_sl, st, setup_img, setup_info, cfg_src, vid_info]
+        then_pending(vid_local.change(load_video, [vid_local, st, device], cfg_out))
+        then_pending(vid_up.upload(on_upload, [vid_up, st, device], cfg_out))
+        then_pending(b_reset.click(reset_to_suggested, [st, device], cfg_out))
+        b_save.click(gradio_fn(save_config), [st] + params, [st, cfg_src])
         device.change(device_hint, [device, st], dev_md)
-        b_sug.click(apply_suggestion, [device, st], [imgsz, stride, disp_fps])
-        frame_sl.release(on_frame, [frame_sl, st], setup_out)
-        setup_img.select(on_click, [st, draw_mode], setup_out)
-        b_flip.click(flip_line, st, setup_out)
-        b_cline.click(clear_line, st, setup_out)
-        b_croi.click(clear_roi, st, setup_out)
-        b_undo.click(undo_roi, st, setup_out)
-        b_preset.click(load_preset_roi, st, setup_out)
+        b_sug.click(apply_suggestion, [device, k, confirm, st], [imgsz, stride, disp_fps, st, k, confirm, kc_md])
+        stride.release(rescale_kc, [stride, k, confirm, st], [st, k, confirm, kc_md])
+        gr.on([k.change, confirm.change], lambda a, b, s, x: kc_text(a, b, s, x), [k, confirm, stride, st], kc_md,
+              queue=False, show_progress="hidden")
+        then_pending(frame_sl.release(on_frame, [frame_sl, st], setup_out))
+        then_pending(setup_img.select(on_click, [st, draw_mode], setup_out))
+        for b, fn in ((b_flip, flip_line), (b_cline, clear_line), (b_croi, clear_roi), (b_undo, undo_roi),
+                      (b_preset, load_preset_roi)):
+            then_pending(b.click(fn, st, setup_out))
         margin.change(on_margin, [margin, st], [st, setup_img])
-        common = [st, model, custom, device, imgsz, conf, stride, start, duration, realtime, roi_blackout,
-                  show_ids, show_trails, show_conf, save_video, disp_fps]
-        d_run.click(run_detect, common, [d_img, d_status, d_kpi, d_plot, d_sum, d_video, d_files])
-        d_stop.click(stop, None, d_status)
-        c_run.click(run_count, common + [k, confirm, margin, stabilize],
-                    [c_img, c_status, c_kpi, c_counts, c_events, c_plot, c_video, c_files])
-        c_stop.click(stop, None, c_status)
+        gr.on([c.change for c in (model, custom, device, imgsz, stride, conf, start, duration, roi_blackout,
+                                  save_video, k, confirm, margin, stabilize)],
+              gradio_fn(on_param_change), [st] + params, pending_out, queue=False, show_progress="hidden")
+        gr.on([c.change for c in (disp_fps, realtime, show_ids, show_trails, show_conf)], set_live,
+              [disp_fps, realtime, show_ids, show_trails, show_conf], None, queue=False, show_progress="hidden")
+        # Chạy / Chạy lại: bấm khi đang chạy -> lần cũ tự dừng (số thứ tự RUN đổi) và lần mới chạy song song
+        # trong khoảnh khắc chuyển giao, nên cần trigger_mode="multiple" và không giới hạn số lần chạy đồng thời.
+        run_kw = dict(trigger_mode="multiple", concurrency_limit=None)
+        d_run.click(gradio_fn(run_detect), [st] + params,
+                    [d_img, d_status, d_kpi, d_plot, d_sum, d_video, d_files, d_run, d_pending], **run_kw)
+        d_stop.click(stop, None, d_status, queue=False)
+        c_run.click(gradio_fn(run_count), [st] + params,
+                    [c_img, c_status, c_kpi, c_counts, c_events, c_plot, c_video, c_files, c_run, c_pending],
+                    **run_kw)
+        c_stop.click(stop, None, c_status, queue=False)
     return demo
 
 

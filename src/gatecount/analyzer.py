@@ -433,6 +433,7 @@ class _Job:
         fps_video = self.meta["fps"]
         t0, n, last_fi, last_t = None, 0, -1, 0.0
         t_prev = time.time()
+        pace0 = None      # (đồng hồ, giây video) lúc bật "phát đúng tốc độ"; bật giữa chừng thì tính lại mốc
         try:
             for fi, t, img in iter_frames(self.video, self.cfg.start, self.cfg.duration, self.cfg.stride):
                 now = time.time()
@@ -448,11 +449,15 @@ class _Job:
                 n += 1
                 last_fi, last_t = fi, t
                 wall = time.time() - t0
-                if self.cfg.realtime:
-                    d = pace_delay((fi - f0) / fps_video, wall)
+                if self.cfg.realtime:            # cfg có thể bị giao diện đổi giữa lúc chạy (áp dụng ngay)
+                    if pace0 is None:            # bật từ đầu: mốc = frame đầu; bật giữa chừng: mốc = frame này
+                        pace0 = (t0, 0.0) if n == 1 else (time.time(), (fi - f0) / fps_video)
+                    d = pace_delay((fi - f0) / fps_video - pace0[1], time.time() - pace0[0])
                     if d > 0:
                         time.sleep(d)
                         wall += d
+                else:
+                    pace0 = None
                 fps = n / max(1e-6, wall)
                 yield Step(vis, n, fi, t, min(1.0, n / n_total), fps, fps * self.cfg.stride / fps_video,
                            timings=self.timer.snapshot(), **extra)
@@ -669,21 +674,30 @@ def recount_from_tracks(tracks_csv: Path, line: Line, margin: float, k: int = 5,
     Các frame không có box nào vẫn phải được tính là một bước (để track hết hạn đúng lúc): truyền
     stride_frames = stride lúc chạy, hoặc để None thì suy ra từ khoảng cách nhỏ nhất giữa các frame.
     Homography chỉ được ghi mỗi frame xử lý; frame nào thiếu thì dùng H gần nhất trước đó."""
+    frames = load_track_frames(tracks_csv, roi=roi, homography_csv=homography_csv, stride_frames=stride_frames)
+    return count_frames(frames, line, margin, k=k, confirm=confirm, lost_after=lost_after)
+
+
+def load_track_frames(tracks_csv: Path, roi: list | None = None, homography_csv: Path | None = None,
+                      stride_frames: int | None = None) -> list[tuple[int, float, list, np.ndarray | None]]:
+    """Đọc tracks.csv (+ homography.csv) thành danh sách (frame, t, obs, H) theo đúng nhịp xử lý lúc chạy.
+    Tách riêng để quét nhiều vạch / k / c / m mà chỉ đọc file một lần (scripts/tune_line.py)."""
     import pandas as pd
     df = pd.read_csv(tracks_csv)
     Hs = {}
     if homography_csv and Path(homography_csv).is_file():
-        for _, r in pd.read_csv(homography_csv).iterrows():
-            Hs[int(r["frame"])] = r.iloc[1:].to_numpy(float).reshape(3, 3)
+        hd = pd.read_csv(homography_csv)
+        for f, row in zip(hd["frame"].astype(int), hd.iloc[:, 1:].to_numpy(float)):
+            Hs[int(f)] = row.reshape(3, 3)
     frames = sorted(df["frame"].unique()) if len(df) else []
     if stride_frames is None:
         stride_frames = int(np.diff(frames).min()) if len(frames) > 1 else 1
     poly = None if not roi else np.asarray(roi, float)
-    c = LineCounter(line, margin, k=k, confirm=confirm, lost_after=lost_after)
-    groups = {f: g for f, g in df.groupby("frame")}
-    all_frames = sorted(set(Hs) | set(frames))
+    groups = {int(f): g for f, g in df.groupby("frame")}
+    all_frames = sorted(set(Hs) | set(int(f) for f in frames))
     if all_frames:
         all_frames = list(range(int(all_frames[0]), int(all_frames[-1]) + 1, stride_frames))
+    out = []
     H = None
     for f in all_frames:
         H = Hs.get(f, H)
@@ -692,11 +706,18 @@ def recount_from_tracks(tracks_csv: Path, line: Line, margin: float, k: int = 5,
         t = float(f)
         if g is not None:
             t = float(g["t_sec"].iloc[0])
-            for _, r in g.iterrows():
-                xyxy = (r.x1, r.y1, r.x2, r.y2)
+            for tid, cls, cf, x1, y1, x2, y2 in zip(g.track_id, g.cls, g.conf, g.x1, g.y1, g.x2, g.y2):
+                xyxy = (float(x1), float(y1), float(x2), float(y2))
                 if in_polygon(transform_pt(anchor_of(xyxy), H), poly):
-                    obs.append(Obs(int(r.track_id), r.cls, float(r.conf), xyxy))
-        c.update(int(f), t, obs, H)
+                    obs.append(Obs(int(tid), cls, float(cf), xyxy))
+        out.append((int(f), t, obs, H))
+    return out
+
+
+def count_frames(frames, line: Line, margin: float, k: int = 5, confirm: int = 2, lost_after: int = 61) -> LineCounter:
+    c = LineCounter(line, margin, k=k, confirm=confirm, lost_after=lost_after)
+    for f, t, obs, H in frames:
+        c.update(f, t, obs, H)
     c.finish()
     return c
 
