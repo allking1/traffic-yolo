@@ -542,6 +542,11 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 - k, c ghi theo giây trong gợi ý, đổi ra frame theo fps và stride; đổi stride thì k, c tự đổi theo.
 - **Gợi ý cho cả 16 video** (`configs/count_presets.yaml`, cách chọn và bảng ở `docs/count_presets.md`): `scripts/tune_line.py` track 180 s đầu mỗi video, đặt vạch mồi ngang lối đi chính, thử 25 vị trí/góc, chọn theo "lượt sạch" (lượt − 2 × quay đầu − 0,5 × đứt gần vạch, lấy nhỏ nhất qua 3 giá trị m), rồi chọn c, m trong vùng ổn định và k lớn nhất giữ ≥ 98% số lượt. **Chưa có đếm tay**: đây là tiêu chí thay thế; bước I phải chấm lại bằng sai số thật.
 
+**Giao diện bản 4 (11/12): tạm dừng / chạy tiếp, rà lại logic.**
+- Mỗi tab có 4 nút: ▶ Chạy, ⏸ Tạm dừng (giữ tracker, bộ đếm, vị trí, video đang ghi), ▶ Chạy tiếp, ⏹ Kết thúc. Hai tab chạy độc lập (trước đây chạy tab này làm dừng tab kia).
+- Đổi thông số rồi Chạy tiếp: k, c, m, vạch, ROI **đếm lại từ đầu** bằng quỹ đạo lưu trong bộ nhớ (không chạy lại model, kết quả như chạy từ đầu); model, thiết bị, imgsz, stride, conf, độ dài, bù rung… áp dụng **từ chỗ dừng**; bắt đầu và frame vẽ chỉ đổi bằng chạy lại từ đầu. Lịch sử đổi ghi vào `run_config.json` (`changes_during_run`).
+- Lỗi logic tìm được khi rà: (1) tracker của `model.track` nằm trong model dùng chung giữa các lần chạy và hai tab, nên tab kia chạy là tracker bị tạo lại. Sửa: mỗi lần chạy một BYTETracker riêng, đối chiếu 60 frame v12 trùng 100% với `model.track`; thêm khóa suy luận. (2) Đổi stride giữa chừng làm k, c (tính theo frame) sai ý nghĩa thời gian. Sửa: bộ đếm nhận trọng số bước = stride của frame / stride hiện tại; video kết quả bỏ hoặc lặp ảnh cho đúng nhịp.
+
 Kế hoạch gốc (giữ để đối chiếu):
 - Viết `src/gatecount/counting.py`:
   - Điểm neo là **tâm cạnh đáy box**. Đếm khi điểm đó **đổi phía** so với vạch, có phân biệt chiều vào và ra.

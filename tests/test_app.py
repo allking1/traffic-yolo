@@ -82,25 +82,135 @@ def test_save_then_reload_uses_saved(tiny):
     assert o2["st"]["line"] == [[0.0, 24.0], [64.0, 24.0]] and "gợi ý" in o2["cfg_src"]
 
 
-def test_pending_warning_only_for_restart_params(tiny):
-    st = _out(demo.load_video(str(tiny), demo.empty_state(), "cpu"))["st"]
+def _vals(**kw):
     v = dict(model=demo.REG.default.key, custom="", device="cpu", imgsz="960", stride=2, conf=0.4, start=0,
              duration=0, roi_blackout=False, save_video=True, disp_fps=5, realtime=True, show_ids=True,
              show_trails=True, show_conf=False, k=5, confirm=2, margin=0, stabilize=True)
-    my = demo.start_run("s1", "count", st, v)
+    v.update(kw)
+    return v
+
+
+def test_pending_warning_groups_by_how_change_applies(tiny):
+    st = _out(demo.load_video(str(tiny), demo.empty_state(), "cpu"))["st"]
+    v = _vals()
+    key = ("s1", "count")
+    demo.SESS[key] = {"token": 1, "state": "running", "job": None, "vals": demo.watch_snapshot("count", st, v),
+                      "dev_label": "CPU", "total": 3.0, "step": None}
     try:
-        assert demo.pending_html("s1", st, v) == ""
-        assert demo.pending_html("s1", st, {**v, "disp_fps": 20, "show_ids": False}) == ""   # ⚡ áp dụng ngay
-        html = demo.pending_html("s1", st, {**v, "imgsz": "640", "k": 8})
+        assert demo.pending_html(key, st, v) == ""
+        assert demo.pending_html(key, st, {**v, "disp_fps": 20, "show_ids": False}) == ""   # ⚡ áp dụng ngay
+        html = demo.pending_html(key, st, {**v, "imgsz": "640", "k": 8, "start": 1})
         assert "imgsz</b> 960 → 640" in html and "<b>k</b> 5 → 8" in html
+        assert "đếm lại từ đầu" in html and "từ chỗ dừng" in html and demo.RERUN_LABEL in html
+        assert "Tạm dừng" in html                                          # đang chạy: phải tạm dừng trước
+        assert "Bấm <b>▶ Chạy tiếp</b>" in demo.pending_html(key, st, {**v, "k": 8}, state="paused")
         st2 = {**st, "line": [[0, 0], [10, 10]]}
-        assert "vạch" in demo.pending_html("s1", st2, v)
-        my2 = demo.start_run("s1", "count", st, v)            # Chạy lại: lần cũ thấy số thứ tự đổi
-        assert demo.RUN["s1"] == my2 != my
-        demo.end_run("s1", my)                                 # lần cũ kết thúc không xóa trạng thái lần mới
-        assert demo.RUNNING["s1"]["token"] == my2
+        assert "vạch" in demo.pending_html(key, st2, v)
+        assert demo.resume_label(key, st, v) == demo.RESUME_LABEL
+        assert demo.resume_label(key, st2, v) == demo.RESUME_NEW_LABEL
+        assert demo.pending_html(("s1", "detect"), st2, v) == ""           # tab kia không có lần chạy
+        assert demo.kind("detect", "roi") == "now" and demo.kind("count", "roi") == "recount"
     finally:
-        demo.RUNNING.pop("s1", None)
+        demo.SESS.pop(key, None)
+
+
+# ---------------------------------------------------------------- chạy / tạm dừng / chạy tiếp với model giả
+class _FakeModel:
+    """Một xe máy đi xuống 2 px mỗi frame (vị trí theo độ sáng ảnh = chỉ số frame), ảnh 64x48."""
+    names = {0: "person", 1: "bicycle", 2: "motorbike"}
+
+    def predict(self, img, **kw):
+        import torch
+        fi = int(round(float(img.mean()) / 8))
+        y = 4 + 2 * fi
+
+        class B:
+            xyxy = torch.tensor([[20.0, y - 6.0, 30.0, float(y)]])
+            cls = torch.tensor([2.0])
+            conf = torch.tensor([0.9])
+
+            def __len__(self):
+                return 1
+
+        class R:
+            boxes = B()
+        return [R()]
+
+
+@pytest.fixture
+def flow(tiny, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from gatecount import analyzer as az
+    monkeypatch.setattr(az, "load_model", lambda path: _FakeModel())
+    monkeypatch.setattr(demo, "OUT_ROOT", tmp_path / "out")
+    w = tmp_path / "fake.pt"
+    w.write_bytes(b"")
+    st = _out(demo.load_video(str(tiny), demo.empty_state(), "cpu"))["st"]
+    st["roi"] = []                                     # ROI tam giác của preset giả không chứa chỗ xe qua vạch
+    v = _vals(model=demo.CUSTOM, custom=str(w), stride=1, realtime=False, disp_fps=30, stabilize=False,
+              save_video=True, k=3, confirm=2, margin=2)
+    req = SimpleNamespace(session_hash="flow")
+    yield st, v, req
+    for m in demo.MODES:
+        demo.SESS.pop(("flow", m), None)
+
+
+def _args(v):
+    return [v[k] for k in demo.PARAMS]
+
+
+def _last(gen, stop_after=None, on_stop=None):
+    out, n = None, 0
+    for out in gen:
+        n += 1
+        if stop_after is not None and n == stop_after:
+            on_stop()
+    return out
+
+
+def test_pause_change_k_resume_then_finish(flow):
+    st, v, req = flow
+    key = ("flow", "count")
+    pause = lambda: demo.pause("count", st, *_args(v), request=req)          # noqa: E731
+    out = _last(demo.start_run("count", st, *_args(v), request=req), stop_after=6, on_stop=pause)
+    e = demo.SESS[key]
+    assert e["state"] == "paused" and e["job"].next_fi < 30
+    run_b, pause_b, resume_b, finish_b = out[8:12]
+    assert resume_b["interactive"] and finish_b["interactive"] and not pause_b["interactive"]
+    assert out[6] is None and out[7]                                       # chưa có video, đã có file tạm
+    v2 = {**v, "k": 4, "margin": 3}
+    with pytest.raises(gr.Error):                                          # đổi điểm bắt đầu: phải chạy lại
+        _last(demo.resume_run("count", st, *_args({**v2, "start": 1}), request=req))
+    assert demo.resume_label(key, st, v2) == demo.RESUME_NEW_LABEL
+    job = e["job"]
+    out = _last(demo.resume_run("count", st, *_args(v2), request=req))
+    assert e["state"] == "done" and e["job"] is None and out[6]           # chạy hết: có video kết quả
+    assert job.counter.counts["motorbike"]["in"] == 1 and job.cfg.k == 4
+    assert job.changes and set(job.changes[0]["changed"]) == {"k", "margin"}
+
+
+def test_finish_while_paused_and_tabs_independent(flow):
+    st, v, req = flow
+    pause = lambda: demo.pause("count", st, *_args(v), request=req)          # noqa: E731
+    _last(demo.start_run("count", st, *_args(v), request=req), stop_after=3, on_stop=pause)
+    assert demo.SESS[("flow", "count")]["state"] == "paused"
+    _last(demo.start_run("detect", st, *_args(v), request=req))            # chạy tab Mật độ tới hết
+    assert demo.SESS[("flow", "detect")]["state"] == "done"
+    assert demo.SESS[("flow", "count")]["state"] == "paused"              # tab Lưu lượng không bị dừng
+    out = demo.finish("count", request=req)
+    assert demo.SESS[("flow", "count")]["state"] == "done" and out[6]      # kết thúc: đóng video kết quả
+    assert "Đã kết thúc" in out[1]
+    with pytest.raises(gr.Error):
+        _last(demo.resume_run("count", st, *_args(v), request=req))
+
+
+def test_rerun_while_paused_finalizes_old_job(flow):
+    st, v, req = flow
+    pause = lambda: demo.pause("count", st, *_args(v), request=req)          # noqa: E731
+    _last(demo.start_run("count", st, *_args(v), request=req), stop_after=3, on_stop=pause)
+    old = demo.SESS[("flow", "count")]["job"]
+    _last(demo.start_run("count", st, *_args(v), request=req))
+    assert old.done and (old.out_dir / "run_config.json").is_file()
 
 
 def test_throttle_set_fps_live():

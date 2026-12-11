@@ -268,3 +268,32 @@ def test_flipped_line_swaps_direction():
     c = LineCounter(LINE.flipped(), margin=10, k=1, confirm=2)
     run(c, {1: ("motorbike", ys(400, 530, 560))})
     assert c.counts["motorbike"] == {IN: 0, OUT: 1}
+
+
+def test_doc_example_five_objects():
+    """Ví dụ mục 5.4 của docs/tracking_counting.md: số trong tài liệu phải khớp với code."""
+    c = LineCounter(LINE, margin=10, k=5, confirm=2, lost_after=61)
+    moto_y = [440 + 15 * i for i in range(14)]
+    ped_y = [470, 480, 490, 505, 515, 520, 520, 515, 505, 495, 485, 475, 465, 455]
+    fp_y = {3: 480, 4: 512, 5: 525, 6: 530}
+    jit_y = [496, 505, 498, 507, 494, 503, 497, 506, 495, 504, 499, 505, 496, 503]
+    counted_at = {}
+    for i in range(14):
+        step = i + 1
+        frame = 3 * step
+        y = moto_y[i]
+        obs = [Obs(7, "motorbike", 0.8, (260, y - 80, 340, y)),
+               Obs(8, "person", 0.7, (275, y - 130, 325, y - 10)),
+               Obs(12, "person", 0.75, (680, ped_y[i] - 120, 720, ped_y[i])),
+               Obs(40, "person", 0.6, (880, jit_y[i] - 120, 920, jit_y[i]))]
+        if step in fp_y:
+            obs.append(Obs(30, "bicycle", 0.3, (480, fp_y[step] - 60, 520, fp_y[step])))
+        for e in c.update(frame, frame / 30, obs):
+            counted_at[(e.tid, e.direction)] = step
+    c.finish()
+    assert counted_at == {(12, IN): 6, (7, IN): 7, (8, IN): 8, (12, OUT): 12}
+    rows = {r["group"]: (r["in"], r["out"]) for r in c.table()}
+    assert rows == {"pedestrian": (1, 1), "rider": (1, 0), "bicycle": (0, 0), "motorbike": (1, 0)}
+    assert c.n_uturn_tracks() == 1
+    assert [(e.tid, e.status) for e in c.events if e.status != "counted"] == [(30, "cancelled")]
+    assert [round(e.t, 1) for e in c.counted_events() if e.tid == 12] == [0.5, 1.1]

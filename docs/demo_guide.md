@@ -6,6 +6,8 @@ Tài liệu gồm hai phần:
 
 Cài đặt trên máy mới (cho các bạn trong nhóm): xem [`docs/team_setup.md`](team_setup.md).
 
+Giải thích ByteTrack, k/c/m và cách tính VÀO/RA/quay đầu kèm ví dụ, viết để dùng cho báo cáo: xem [`docs/tracking_counting.md`](tracking_counting.md).
+
 <!-- APP_HELP_START -->
 ## Phần A — Hướng dẫn sử dụng
 
@@ -38,7 +40,7 @@ Khi cửa sổ lệnh hiện `Running on local URL: http://127.0.0.1:7860`, mở
    - **② Mật độ:** bấm **▶ Chạy**. Giao diện đếm số người, xe máy, xe đạp **có trong từng frame**.
    - **③ Lưu lượng:** bấm **▶ Chạy**. Giao diện đếm số **lượt đi qua vạch** theo chiều VÀO và RA.
    
-   Có thể bấm **⏹ Dừng** bất cứ lúc nào; kết quả tới lúc dừng vẫn được lưu. Khi xong, **video kết quả tự phát lại mượt** ở cuối tab, kèm file CSV để tải về.
+   Có thể bấm **⏸ Tạm dừng** bất cứ lúc nào để xem kỹ, đổi thông số, rồi **▶ Chạy tiếp** từ đúng chỗ đó (mục A3b). Khi chạy hết, hoặc khi bấm **⏹ Kết thúc**, **video kết quả tự phát lại mượt** ở cuối tab, kèm file CSV để tải về.
 
 ### A3. Giải thích từng ô điều khiển
 
@@ -59,30 +61,46 @@ Khi cửa sổ lệnh hiện `Running on local URL: http://127.0.0.1:7860`, mở
 | **k** (tab ③) | Track phải xuất hiện ít nhất k frame xử lý thì lượt qua vạch mới được tính. Lọc các box chớp nháy | Theo gợi ý của video (★), thường 0,8–1,5 s. Dòng dưới các ô ghi k, c đổi ra **giây** |
 | **c** (tab ③) | Điểm chân phải ở phía bên kia ít nhất c frame liên tiếp thì mới xác nhận là đã qua | Theo gợi ý, 0,2–0,3 s (2–3 frame ở 10 frame xử lý/giây). Không đặt 1 frame: như vậy là bỏ bước xác nhận |
 | **m** (tab ③) | Nửa bề rộng **dải trễ** (vùng tô vàng quanh vạch), tính bằng px. Đứng trong dải thì chưa tính là đã qua | Theo gợi ý; 0 = tự động (1% chiều cao ảnh, khoảng 11 px ở video 1080p) |
+| **Bù rung camera** (tab ③) | Camera cầm tay hoặc chân máy bị trôi thì vạch được dời theo cảnh, nên vẫn nằm đúng chỗ | Bật với video của nhóm (camera có trôi) |
 
 **k và c đếm theo frame xử lý, nên phụ thuộc stride.** k = 5 frame là 0,5 s nếu xử lý 10 frame mỗi giây, nhưng chỉ 0,08 s nếu máy GPU mạnh xử lý 60 frame mỗi giây. Vì vậy khi bạn đổi stride (hoặc bấm "Áp dụng cấu hình gợi ý"), giao diện **tự đổi k, c** để giữ nguyên số giây.
 
-### A3b. Đổi thông số khi video đang chạy, nút Chạy lại / Lưu / Khôi phục
+### A3b. Tạm dừng, chạy tiếp, đổi thông số khi đang chạy; nút Lưu / Khôi phục
 
-Mỗi ô có một ký hiệu:
-
-| Ký hiệu | Ô | Đổi khi đang chạy thì sao |
-|---|---|---|
-| **⚡ áp dụng ngay** | Số ảnh hiển thị mỗi giây, Phát đúng tốc độ video, Hiện ID / vết / conf | Có hiệu lực ngay ở frame tiếp theo. Các ô này chỉ đổi **phần xem**, không đổi kết quả đếm |
-| **↻ cần chạy lại** | Model, thiết bị, imgsz, stride, conf, bắt đầu / độ dài, tô đen ROI, tạo video, k, c, m, bù rung, vạch, ROI, frame vẽ | Lần đang chạy **vẫn dùng giá trị cũ**: model, tracker và bộ đếm đã được khởi tạo theo các giá trị đó. Đổi giữa chừng mà áp dụng luôn thì nửa đầu đếm theo một kiểu, nửa sau một kiểu, số liệu không còn ý nghĩa. Giao diện hiện **khung vàng liệt kê ô đã đổi** (ví dụ "k 15 → 8") |
-
-Các nút:
+**Các nút điều khiển** (mỗi tab ② và ③ có một bộ riêng; hai tab chạy độc lập, không dừng lẫn nhau):
 
 | Nút | Làm gì |
 |---|---|
-| **▶ Chạy** / **↻ Chạy lại (áp dụng thông số mới)** | Khi đang chạy, nút ▶ Chạy đổi thành ↻ Chạy lại. Bấm vào thì lần cũ dừng (file kết quả tới lúc đó vẫn được ghi) và chạy lại **từ đầu** với các thông số đang hiển thị |
-| **⏹ Dừng** | Dừng, giữ kết quả tới frame hiện tại |
+| **▶ Chạy** | Bắt đầu một lần chạy mới từ điểm "Bắt đầu" |
+| **⏸ Tạm dừng** | Dừng ở frame kế tiếp nhưng **giữ nguyên mọi thứ**: vị trí trong video, tracker (ID các xe), bộ đếm, video kết quả đang ghi. Các file kết quả tạm (CSV, `run_config.json`) tới lúc dừng được ghi ngay để xem |
+| **▶ Chạy tiếp** | Chạy tiếp từ frame kế tiếp. Nếu đã đổi thông số trong lúc tạm dừng, nút ghi **"▶ Chạy tiếp (áp dụng thông số mới)"** và áp dụng chúng theo bảng dưới |
+| **⏹ Kết thúc** | Kết thúc lần chạy (khi đang chạy hoặc đang tạm dừng): đóng video kết quả, ghi file cuối. Video phát lại hiện ngay |
+| **↻ Chạy lại từ đầu** | Nút ▶ Chạy đổi thành nút này khi có lần chạy đang chạy hoặc tạm dừng. Bấm vào thì lần cũ được kết thúc gọn (file vẫn ghi đủ) và chạy lại **từ đầu** với các thông số đang hiển thị |
+
+**Đổi thông số khi đang chạy.** Mỗi ô có một ký hiệu:
+
+| Ký hiệu | Ô | Áp dụng thế nào |
+|---|---|---|
+| **⚡ áp dụng ngay** | Số ảnh hiển thị mỗi giây, Phát đúng tốc độ video, Hiện ID / vết / conf | Ngay ở frame tiếp theo, không cần dừng. Chỉ đổi **phần xem**, không đổi kết quả |
+| **↻ đếm lại** | k, c, m, vạch, ROI (tab ③) | Khi bấm Chạy tiếp: **đếm lại từ đầu** bằng quỹ đạo đã lưu trong bộ nhớ, mất vài giây, **không chạy lại model**. Kết quả giống hệt như chạy từ đầu với giá trị mới, vì tracker (gắn ID) không phụ thuộc các thông số này |
+| **↻ từ chỗ dừng** | Model, thiết bị, imgsz, stride, conf, độ dài, tô đen ROI, tạo video, bù rung; ROI ở tab ② | Khi bấm Chạy tiếp: áp dụng **từ chỗ dừng trở đi**; phần đã chạy giữ kết quả cũ. Tracker vẫn giữ nguyên nên các xe không bị đổi ID khi đổi model |
+| **⟲ chỉ khi chạy lại** | Bắt đầu, frame vẽ (mốc bù rung) | Không áp dụng được khi chạy tiếp, vì đổi chúng thì phần đã chạy mất ý nghĩa. Phải bấm ↻ Chạy lại từ đầu, hoặc trả lại giá trị cũ |
+
+Đổi một ô ↻ hoặc ⟲ khi đang chạy hay tạm dừng thì hiện **khung vàng** liệt kê ô đã đổi (ví dụ "k 15 → 8") và cách mỗi ô sẽ được áp dụng. Đang chạy thì lần chạy **vẫn dùng giá trị cũ** cho tới khi bấm ⏸ Tạm dừng rồi ▶ Chạy tiếp.
+
+**Đổi stride khi tạm dừng.** Giao diện tự quy đổi k, c để giữ nguyên số giây (ví dụ stride 6 → 3 thì k 15 → 30). Khi đếm lại, mỗi frame đã xử lý ở stride cũ được tính theo đúng thời lượng của nó (ở ví dụ này, 1 frame cũ = 2 bước mới). Nhờ vậy k, c giữ đúng ý nghĩa thời gian trên cả video, và số đếm đoạn đã chạy không đổi. Video kết quả cũng bỏ bớt hoặc lặp ảnh cho khớp nhịp, nên vẫn phát đúng tốc độ.
+
+**Lịch sử thay đổi được ghi lại.** `run_config.json` của lần chạy có mục `changes_during_run`: đổi gì, từ frame nào. Lưu ý: thông số "từ chỗ dừng" làm hai đoạn video được xử lý khác nhau. Với số liệu đưa vào báo cáo, nên chạy lại từ đầu với một bộ thông số duy nhất.
+
+**Các nút cấu hình:**
+
+| Nút | Làm gì |
+|---|---|
 | **💾 Lưu cấu hình** | Lưu mọi ô, vạch, ROI và frame vẽ của video đang chọn vào `work/demo/saved/<tên video>.json`. Lần sau chọn video này, giao diện tự nạp lại đúng như vậy. Mỗi video một bản lưu; lưu lần nữa sẽ ghi đè |
 | **↺ Khôi phục gợi ý** | Bỏ qua bản đã lưu, đưa mọi ô về **cấu hình gợi ý** của video (vạch, ROI, k, c, m) và của thiết bị (imgsz, stride, số ảnh hiển thị) |
 | **Áp dụng cấu hình gợi ý cho thiết bị này** | Chỉ đặt lại imgsz, stride, số ảnh hiển thị theo thiết bị (k, c tự đổi theo stride). Không đụng tới vạch |
 
 Khung xanh dưới mục ② cho biết cấu hình đang dùng lấy từ đâu: **★ gợi ý**, **💾 bạn đã lưu** (kèm thời điểm lưu), hoặc **mặc định** (video chưa có gợi ý, cần tự vẽ vạch).
-| **Bù rung camera** (tab ③) | Camera cầm tay hoặc chân máy bị trôi thì vạch được dời theo cảnh, nên vẫn nằm đúng chỗ | Bật với video của nhóm (camera có trôi) |
 
 ### A4. Giải thích các số hiển thị
 
@@ -302,7 +320,13 @@ Theo quy ước COCO, người lái là một box `person` riêng.
 
 #### B2.7 Ngưỡng conf khi tracking
 
-`model.track` được gọi với `conf = 0.1`, vì ByteTrack cần cả box conf thấp cho tầng ghép thứ hai: nhờ đó giữ được ID khi vật bị che. conf gợi ý của model (chọn theo F1 trên val) được dùng làm `track_high_thresh` và `new_track_thresh`, ghi vào file `bytetrack_run.yaml` của lần chạy (sinh từ `configs/tracker/bytetrack.yaml`).
+Model detect với `conf = 0.1`, vì ByteTrack cần cả box conf thấp cho tầng ghép thứ hai: nhờ đó giữ được ID khi vật bị che. conf gợi ý của model (chọn theo F1 trên val) được dùng làm `track_high_thresh` và `new_track_thresh`, ghi vào file `bytetrack_run.yaml` của lần chạy (sinh từ `configs/tracker/bytetrack.yaml`).
+
+#### B2.8 Tracker riêng cho mỗi lần chạy
+
+Mỗi lần chạy có **một BYTETracker riêng**: `model.predict` (conf 0,1), rồi `tracker.update`, rồi cắt box theo khung ảnh. Đây đúng là các bước `model.track` của ultralytics làm bên trong. Không gọi thẳng `model.track` vì tracker của nó nằm trong model, mà model lại được dùng chung giữa các lần chạy và giữa hai tab: tab kia chạy là tracker bị tạo lại, và lần chạy đang tạm dừng mất hết ID.
+
+Đã đối chiếu trên 60 frame của video 12 (khoảng 100–130 đối tượng mỗi frame): ID, box và conf trùng khớp 100% với `model.track`, nên số đếm không đổi so với trước. Mỗi lần suy luận giữ một khóa (`INFER_LOCK`), để hai tab chạy cùng lúc không gọi model đồng thời.
 
 ### B3. Kiểm chứng trên v12 (cổng góc cao, exp06, 30 s đầu, stride 2)
 

@@ -10,15 +10,21 @@ nên cùng run_config.json thì giao diện và CLI ra cùng con số. Hướng 
 Hiển thị nhẹ: model xử lý đủ mọi frame (theo stride), nhưng ảnh chỉ gửi lên trình duyệt tối đa N lần/giây,
 bảng 2 lần/giây, biểu đồ 1 lần/giây — trình duyệt không vẽ kịp 15-30 ảnh lớn mỗi giây.
 
+Chạy / tạm dừng / chạy tiếp (mỗi tab một lần chạy riêng, hai tab không dừng lẫn nhau):
+  ▶ Chạy · ⏸ Tạm dừng (giữ nguyên tracker, bộ đếm, vị trí video) · ▶ Chạy tiếp · ⏹ Kết thúc (đóng video kết quả)
+  · ↻ Chạy lại từ đầu.
 Đổi thông số khi đang chạy:
   - ⚡ áp dụng ngay (chỉ ảnh hưởng phần xem): số ảnh hiển thị/giây, phát đúng tốc độ, hiện ID / vết / conf.
-  - ↻ cần chạy lại (ảnh hưởng kết quả: model, tracker, bộ đếm đã khởi tạo theo chúng): mọi thông số còn lại.
-    Đổi một thông số loại này khi đang chạy -> hiện cảnh báo liệt kê thông số đã đổi; bấm "↻ Chạy lại" để
-    dừng lần cũ và chạy lại từ đầu với thông số mới.
+  - ↻ áp dụng khi ▶ Chạy tiếp:
+      k, c, m, vạch, ROI (tab Lưu lượng): đếm lại từ đầu bằng quỹ đạo đã lưu (không chạy lại model);
+      model, thiết bị, imgsz, stride, conf, độ dài, bù rung, tô đen ROI, ghi video: từ chỗ dừng trở đi.
+  - Bắt đầu và frame vẽ (mốc bù rung): chỉ đổi được bằng ↻ Chạy lại từ đầu.
+  Đổi khi đang chạy -> khung vàng liệt kê thông số đã đổi và sẽ được áp dụng thế nào.
 Mỗi video có cấu hình gợi ý (configs/count_presets.yaml) và cấu hình người dùng tự lưu (work/demo/saved/).
 """
 from __future__ import annotations
 
+import dataclasses
 import os
 import sys
 import time
@@ -49,23 +55,31 @@ GUIDE = REPO / "docs" / "demo_guide.md"
 CUSTOM = "__custom__"
 REG = load_registry()
 TABLE_EVERY_S, PLOT_EVERY_S = 0.5, 1.0
-RUN_LABEL, RERUN_LABEL = "▶ Chạy", "↻ Chạy lại (áp dụng thông số mới)"
+RUN_LABEL, RERUN_LABEL = "▶ Chạy", "↻ Chạy lại từ đầu"
+PAUSE_LABEL, FINISH_LABEL = "⏸ Tạm dừng", "⏹ Kết thúc"
+RESUME_LABEL, RESUME_NEW_LABEL = "▶ Chạy tiếp", "▶ Chạy tiếp (áp dụng thông số mới)"
+MODES = ("detect", "count")
 
-# Trạng thái theo phiên trình duyệt (session_hash). Mỗi lần bấm Chạy lấy một số thứ tự mới: lần chạy cũ thấy số
-# đã đổi thì tự dừng (đây là cách "Chạy lại" dừng lần cũ). STOP[sid] = số thứ tự của lần chạy bị bấm Dừng.
-RUN: dict[str, int] = {}
-STOP: dict[str, int] = {}
+# Trạng thái theo (phiên trình duyệt, tab). Mỗi lần bấm Chạy / Chạy tiếp lấy một số thứ tự (token) mới: vòng lặp
+# cũ thấy token đã đổi thì tự dừng (cách "Chạy lại từ đầu" dừng lần cũ). STOP / FINISH[key] = token của vòng lặp
+# bị bấm Tạm dừng / Kết thúc.
+SESS: dict[tuple[str, str], dict] = {}   # {"token","state","job","vals","dev_label","total","step"}
+TOKEN: dict[tuple[str, str], int] = {}
+STOP: dict[tuple[str, str], int] = {}
+FINISH: dict[tuple[str, str], int] = {}
 LIVE: dict[str, dict] = {}       # thông số ⚡ áp dụng ngay, vòng lặp đọc mỗi frame
-RUNNING: dict[str, dict] = {}    # {"mode", "vals"}: thông số của lần đang chạy, để báo thông số nào đã đổi
+ACTIVE = ("loading", "running", "paused")
 
 # Tên các ô điều khiển, đúng thứ tự `params` trong build_ui (hàm chạy nhận theo thứ tự này).
 PARAMS = ["model", "custom", "device", "imgsz", "stride", "conf", "start", "duration", "roi_blackout", "save_video",
           "disp_fps", "realtime", "show_ids", "show_trails", "show_conf", "k", "confirm", "margin", "stabilize"]
 LIVE_KEYS = ["disp_fps", "realtime", "show_ids", "show_trails", "show_conf"]
-RESTART_COMMON = ["model", "custom", "device", "imgsz", "stride", "conf", "start", "duration", "roi_blackout",
-                  "save_video", "roi"]
-RESTART = {"detect": RESTART_COMMON, "count": RESTART_COMMON + ["k", "confirm", "margin", "stabilize", "line",
-                                                                 "frame_idx"]}
+# Các thông số ↻ được theo dõi: đổi khi đang chạy / tạm dừng thì báo và áp dụng lúc Chạy tiếp (xem kind()).
+WATCH_COMMON = ["model", "custom", "device", "imgsz", "stride", "conf", "start", "duration", "roi_blackout",
+                "save_video", "roi"]
+WATCH = {"detect": WATCH_COMMON, "count": WATCH_COMMON + ["k", "confirm", "margin", "stabilize", "line", "frame_idx"]}
+RESTART_ONLY = ("start", "frame_idx")
+RECOUNT_KEYS = ("k", "confirm", "margin", "line", "roi")
 LABEL = {"model": "model", "custom": "file .pt", "device": "thiết bị", "imgsz": "imgsz", "stride": "stride",
          "conf": "conf", "start": "bắt đầu", "duration": "độ dài", "roi_blackout": "tô đen ngoài ROI",
          "save_video": "tạo video phát lại", "k": "k", "confirm": "c", "margin": "m", "stabilize": "bù rung",
@@ -417,15 +431,24 @@ def build_cfg(st, v: dict, **extra) -> RunConfig:
                      save_video=bool(v["save_video"]), out_width=1280, **extra)
 
 
-def restart_snapshot(mode: str, st, v: dict) -> dict:
-    """Giá trị các thông số ↻ cần chạy lại (để so khi người dùng đổi trong lúc chạy)."""
+def watch_snapshot(mode: str, st, v: dict) -> dict:
+    """Giá trị các thông số ↻ (để so khi người dùng đổi trong lúc chạy / tạm dừng)."""
     cur = {**v, "line": [[round(a) for a in p] for p in st["line"]],
            "roi": [[round(a) for a in p] for p in st["roi"]], "frame_idx": st["frame_idx"]}
     out = {}
-    for key in RESTART[mode]:
+    for key in WATCH[mode]:
         val = cur.get(key)
         out[key] = round(float(val), 4) if isinstance(val, (int, float)) and not isinstance(val, bool) else val
     return out
+
+
+def kind(mode: str, key: str) -> str:
+    """Thông số đổi được áp dụng thế nào khi Chạy tiếp: restart | recount | now."""
+    if key in RESTART_ONLY:
+        return "restart"
+    if mode == "count" and key in RECOUNT_KEYS:
+        return "recount"
+    return "now"
 
 
 def show_val(key, val):
@@ -440,28 +463,56 @@ def show_val(key, val):
     return str(val)
 
 
-def pending_html(sid, st, v: dict) -> str:
-    run = RUNNING.get(sid)
-    if not run:
-        return ""
-    now = restart_snapshot(run["mode"], st, v)
-    diff = [k for k in RESTART[run["mode"]] if now.get(k) != run["vals"].get(k)]
+def changed_keys(key, st, v: dict) -> list[str]:
+    e = SESS.get(key)
+    if not e or e["state"] not in ACTIVE:
+        return []
+    now = watch_snapshot(key[1], st, v)
+    return [k for k in WATCH[key[1]] if now.get(k) != e["vals"].get(k)]
+
+
+def pending_html(key, st, v: dict, state: str | None = None) -> str:
+    """Khung vàng: thông số ↻ đã đổi so với lần chạy hiện tại, và mỗi thông số sẽ được áp dụng thế nào."""
+    diff = changed_keys(key, st, v)
     if not diff:
         return ""
-    items = ", ".join(f"<b>{LABEL[k]}</b>" + ("" if k in ("line", "roi") else
-                                              f" {show_val(k, run['vals'][k])} → {show_val(k, now[k])}")
-                      for k in diff)
-    return (f"<div class='pending'>⚠ Đã đổi khi đang chạy: {items}.<br>Lần chạy hiện tại <b>vẫn dùng thông số cũ</b> "
-            f"(model, tracker, bộ đếm đã khởi tạo theo chúng). Bấm <b>{RERUN_LABEL}</b> để chạy lại từ đầu với thông "
-            f"số mới, hoặc trả lại giá trị cũ.</div>")
+    e = SESS[key]
+    state = state or e["state"]
+    now = watch_snapshot(key[1], st, v)
+    t_now = e["step"].t if e.get("step") else float(v.get("start") or 0)
+
+    def items(keys):
+        return ", ".join(f"<b>{LABEL[k]}</b>" + ("" if k in ("line", "roi") else
+                                                 f" {show_val(k, e['vals'][k])} → {show_val(k, now[k])}") for k in keys)
+    groups = {g: [k for k in diff if kind(key[1], k) == g] for g in ("recount", "now", "restart")}
+    lines = []
+    if groups["recount"]:
+        lines.append(f"{items(groups['recount'])}: <b>đếm lại từ đầu</b> bằng quỹ đạo đã lưu (vài giây, không chạy "
+                     f"lại model) — kết quả như chạy từ đầu với giá trị mới.")
+    if groups["now"]:
+        lines.append(f"{items(groups['now'])}: áp dụng <b>từ chỗ dừng</b> (t ≈ {t_now:.1f} s) trở đi; phần đã chạy "
+                     f"giữ kết quả cũ.")
+    if groups["restart"]:
+        lines.append(f"{items(groups['restart'])}: chỉ áp dụng được khi bấm <b>{RERUN_LABEL}</b> "
+                     f"(trả lại giá trị cũ nếu muốn chạy tiếp).")
+    head = (f"⚠ Đã đổi khi đang chạy — lần chạy này <b>vẫn dùng thông số cũ</b>. Bấm <b>{PAUSE_LABEL}</b> rồi "
+            f"<b>{RESUME_LABEL}</b> để áp dụng:" if state in ("loading", "running") else
+            f"✎ Thông số đã đổi. Bấm <b>{RESUME_LABEL}</b> để áp dụng:")
+    return f"<div class='pending'>{head}<ul style='margin:4px 0 0 18px'>" + \
+        "".join(f"<li>{x}</li>" for x in lines) + "</ul></div>"
+
+
+def resume_label(key, st, v: dict) -> str:
+    return RESUME_NEW_LABEL if changed_keys(key, st, v) else RESUME_LABEL
 
 
 def on_param_change(st, *vals, request: gr.Request):
-    """Mọi thay đổi thông số / vạch / ROI: báo ở tab đang chạy nếu thông số ↻ khác lần đang chạy."""
+    """Mọi thay đổi thông số / vạch / ROI: cập nhật khung vàng và nhãn nút Chạy tiếp của từng tab."""
     sid = request.session_hash
-    html = pending_html(sid, st, dict(zip(PARAMS, vals)))
-    mode = (RUNNING.get(sid) or {}).get("mode")
-    return (html if mode == "detect" else ""), (html if mode == "count" else "")
+    v = dict(zip(PARAMS, vals))
+    pend = [pending_html((sid, m), st, v) for m in MODES]
+    labels = [gr.update(value=resume_label((sid, m), st, v)) for m in MODES]
+    return (*pend, *labels)
 
 
 def set_live(disp_fps, realtime, show_ids, show_trails, show_conf, request: gr.Request):
@@ -479,17 +530,22 @@ def apply_live(sid, job, th):
     th.set_fps(lv["disp_fps"])
 
 
-def start_run(sid, mode, st, v):
-    my = RUN.get(sid, 0) + 1
-    RUN[sid] = my
-    RUNNING[sid] = {"mode": mode, "vals": restart_snapshot(mode, st, v), "token": my}
-    LIVE[sid] = {k: v[k] for k in LIVE_KEYS}
-    return my
+def new_token(key) -> int:
+    TOKEN[key] = TOKEN.get(key, 0) + 1
+    STOP.pop(key, None)
+    FINISH.pop(key, None)
+    return TOKEN[key]
 
 
-def end_run(sid, my):
-    if RUNNING.get(sid, {}).get("token") == my:
-        RUNNING.pop(sid, None)
+def controls(state: str, resume_text: str | None = None):
+    """(Chạy, Tạm dừng, Chạy tiếp, Kết thúc) theo trạng thái: idle | loading | running | paused | done."""
+    active = state in ACTIVE
+    run = gr.update(value=RERUN_LABEL if active else RUN_LABEL)
+    pause = gr.update(interactive=state in ("loading", "running"))
+    resume = gr.update(interactive=state == "paused") if resume_text is None else \
+        gr.update(interactive=state == "paused", value=resume_text)
+    finish = gr.update(interactive=active)
+    return run, pause, resume, finish
 
 
 def out_dir(mode, video):
@@ -500,11 +556,20 @@ def status_html(step, dev_label, total_s, extra=""):
     pct = step.progress * 100
     tm = " · ".join(f"{k} {v:.0f} ms" for k, v in step.timings.items())
     speed = step.speed
-    head = "✅ Xong" if step.done else "⏳ Đang chạy"
+    if step.done:
+        head = "✅ Xong" if step.progress >= 0.999 else "⏹ Đã kết thúc (dừng giữa chừng)"
+    elif step.paused:
+        head = "⏸ Đang tạm dừng"
+    else:
+        head = "⏳ Đang chạy"
     warn = ""
-    if not step.done and step.n_done > 10 and speed < 0.9:
+    if not (step.done or step.paused) and step.n_done > 10 and speed < 0.9:
         warn = (f"<div class='warn'>Máy chậm hơn thời gian thực khoảng {1 / max(speed, 1e-3):.1f} lần — thử: dùng GPU, "
                 f"imgsz 640, tăng stride, hoặc xem video phát lại khi xong (cột trái ③ → Áp dụng cấu hình gợi ý).</div>")
+    if step.paused:
+        warn = (f"<div>Kết quả tạm tới t = {step.t:.1f} s đã được ghi (file bên dưới). Bấm <b>{RESUME_LABEL}</b> để "
+                f"chạy tiếp từ đây (có thể đổi thông số trước), <b>{FINISH_LABEL}</b> để đóng video kết quả, hoặc "
+                f"<b>{RERUN_LABEL}</b>.</div>")
     return (f"<div class='status'><b>{head}</b> · {pct:.0f}% · t = {step.t:.1f} / {total_s:.0f} s · "
             f"<b>{step.fps:.1f} fps</b> xử lý (x{speed:.2f} thời gian thực) · {dev_label}{extra}"
             f"<div class='bar'><div style='width:{pct:.1f}%'></div></div>"
@@ -549,38 +614,163 @@ class Throttle:
         return img, tbl, plot
 
 
-# ====================================================================== tab Mật độ
-def run_detect(st, *vals, request: gr.Request):
-    sid = request.session_hash
-    v = dict(zip(PARAMS, vals))
-    cfg = build_cfg(st, v)
-    my = start_run(sid, "detect", st, v)
-    superseded = lambda: RUN.get(sid) != my          # noqa: E731  bấm Chạy lại -> lần này dừng, không ghi đè giao diện
-    dev_label = resolve_device(v["device"]).label
+# ====================================================================== chạy / tạm dừng / chạy tiếp (chung 2 tab)
+def make_cfg(mode: str, st, v: dict) -> RunConfig:
+    if mode == "detect":
+        return build_cfg(st, v)
+    if len(st["line"]) != 2:
+        raise gr.Error("Chưa có vạch: sang tab ① Vẽ vạch, click 2 điểm trên ảnh (hoặc ↺ Khôi phục gợi ý).")
+    line = Line(tuple(st["line"][0]), tuple(st["line"][1])).to_dict()
+    return build_cfg(st, v, line=line, k=int(v["k"]), confirm=int(v["confirm"]),
+                     margin=float(v["margin"]) if v["margin"] else None, stabilize=bool(v["stabilize"]))
+
+
+def view(mode: str, job, step, e: dict, img=True, tbl=True, plot=True, final=False) -> list:
+    """Giá trị các ô kết quả của tab (ảnh, trạng thái, KPI, bảng, biểu đồ, video, file). final: lần cập nhật cuối
+    của một vòng lặp (tạm dừng / xong): gửi đủ mọi ô, kèm file kết quả."""
     keep = gr.update()
+    extra = ""
+    if mode == "count" and getattr(job, "stab", None) and job.stab.n_fail:
+        extra = f" · bù rung lỗi {job.stab.n_fail} lần"
+    status = status_html(step, e["dev_label"], e["total"], extra) if (tbl or final) else keep
+    image = rgb(step.vis) if (img or final) else keep
+    video = (str(step.outputs["video"]) if "video" in step.outputs else None) if step.done else (
+        None if step.paused else keep)
+    files = [str(p) for p in step.outputs.values()] if final else keep
+    if mode == "detect":
+        return [image, status, detect_kpis(job) if (tbl or final) else keep,
+                detect_plot(job.rows) if (plot or final) else keep, summary_table(job) if (plot or final) else keep,
+                video, files]
+    return [image, status, count_kpis(job) if (tbl or final) else keep, counts_table(job) if (tbl or final) else keep,
+            events_table(job) if (tbl or final) else keep, count_plot(job, step.t) if (plot or final) else keep,
+            video, files]
+
+
+N_VIEW = {"detect": 7, "count": 8}
+
+
+def drive(key, job, my):
+    """Chạy job tới khi xong / tạm dừng / kết thúc / bị thay thế, cập nhật giao diện theo nhịp Throttle.
+    Mỗi lần trả: các ô kết quả + 4 nút + khung vàng."""
+    sid, mode = key
+    e = SESS[key]
+    keep = gr.update()
+    superseded = lambda: TOKEN.get(key) != my                      # noqa: E731
+    th = Throttle((LIVE.get(sid) or {}).get("disp_fps", 10))
+    should_stop = lambda: superseded() or STOP.get(key) == my or FINISH.get(key) == my   # noqa: E731
     try:
-        yield (keep, wait_html(f"Đang nạp model trên {dev_label}… (lần đầu với GPU Intel mất 10–20 giây)"),
-               keep, keep, keep, None, None, gr.update(value=RERUN_LABEL), "")
-        job = DetectJob(st["video"], cfg, out_dir("detect", st["video"]))
-        total = total_seconds(st, v["start"], v["duration"])
-        th = Throttle(v["disp_fps"])
-        for step in job.run(should_stop=lambda: superseded() or STOP.get(sid) == my):
-            if superseded():
-                continue                                  # để job tự kết thúc và ghi file, không cập nhật giao diện
+        for step in job.run(should_stop=should_stop):
+            if superseded():                       # bị "Chạy lại từ đầu" thay thế: kết thúc gọn, không cập nhật
+                if step.paused:
+                    job.finalize()
+                continue
             apply_live(sid, job, th)
-            if step.done:
-                yield (rgb(step.vis), status_html(step, dev_label, total), detect_kpis(job), detect_plot(job.rows),
-                       summary_table(job), str(step.outputs["video"]) if "video" in step.outputs else None,
-                       [str(p) for p in step.outputs.values()], gr.update(value=RUN_LABEL), "")
+            e["step"] = step
+            if step.paused and FINISH.get(key) == my:
+                step = dataclasses.replace(step, paused=False, done=True, outputs=job.finalize())
+            if step.done or step.paused:
+                e["state"] = "done" if step.done else "paused"
+                if step.done:
+                    e["job"] = None                # giải phóng quỹ đạo trong bộ nhớ
+                yield (*view(mode, job, step, e, final=True), *controls(e["state"]), keep if step.paused else "")
                 return
-            img, tbl, plot = th.due(time.time())
+            img, tbl, plot = th.due(time.time(), force_tbl=bool(step.new_events))
             if not (img or tbl):
                 continue
-            yield (rgb(step.vis) if img else keep, status_html(step, dev_label, total) if tbl else keep,
-                   detect_kpis(job) if tbl else keep, detect_plot(job.rows) if plot else keep,
-                   summary_table(job) if plot else keep, keep, keep, keep, keep)
+            yield (*view(mode, job, step, e, img, tbl, plot), keep, keep, keep, keep, keep)
+    except Exception:
+        if TOKEN.get(key) == my:
+            SESS.pop(key, None)                    # lỗi giữa chừng: lần chạy này không chạy tiếp được
+        raise
     finally:
-        end_run(sid, my)
+        if TOKEN.get(key) == my and key in SESS and SESS[key]["state"] in ("loading", "running"):
+            SESS[key]["state"] = "paused"          # trình duyệt ngắt giữa chừng: coi như tạm dừng
+
+
+def start_run(mode, st, *vals, request: gr.Request):
+    """▶ Chạy / ↻ Chạy lại từ đầu: job mới. Lần cũ (đang chạy hoặc tạm dừng) được kết thúc gọn."""
+    sid = request.session_hash
+    key = (sid, mode)
+    v = dict(zip(PARAMS, vals))
+    cfg = make_cfg(mode, st, v)
+    old = SESS.get(key)
+    my = new_token(key)
+    if old and old["state"] == "paused" and old.get("job") is not None:
+        old["job"].finalize()                      # đang chạy thì vòng lặp cũ tự kết thúc khi thấy token đổi
+    dev_label = resolve_device(v["device"]).label
+    e = SESS[key] = {"token": my, "state": "loading", "job": None, "vals": watch_snapshot(mode, st, v),
+                     "dev_label": dev_label, "total": total_seconds(st, v["start"], v["duration"]), "step": None}
+    LIVE[sid] = {k: v[k] for k in LIVE_KEYS}
+    keep = gr.update()
+    yield (keep, wait_html(f"Đang nạp model trên {dev_label}… (lần đầu với GPU Intel mất 10–20 giây)"),
+           *[keep] * (N_VIEW[mode] - 4), None, None, *controls("loading", RESUME_LABEL), "")
+    job = (DetectJob if mode == "detect" else CountJob)(st["video"], cfg, out_dir(mode, st["video"]))
+    if TOKEN.get(key) != my:
+        return
+    e["job"], e["state"] = job, "running"
+    yield from drive(key, job, my)
+
+
+def resume_run(mode, st, *vals, request: gr.Request):
+    """▶ Chạy tiếp: áp dụng thông số mới (nếu có) rồi chạy tiếp từ frame kế tiếp."""
+    sid = request.session_hash
+    key = (sid, mode)
+    e = SESS.get(key)
+    if not e or e["state"] != "paused" or e.get("job") is None:
+        raise gr.Error("Không có lần chạy nào đang tạm dừng ở tab này.")
+    v = dict(zip(PARAMS, vals))
+    diff = changed_keys(key, st, v)
+    restart = [k for k in diff if kind(mode, k) == "restart"]
+    if restart:
+        raise gr.Error(f"Đã đổi {', '.join(LABEL[k] for k in restart)}: chỉ áp dụng được khi bấm {RERUN_LABEL}. "
+                       f"Trả lại giá trị cũ để chạy tiếp.")
+    cfg = make_cfg(mode, st, v)
+    job = e["job"]
+    my = new_token(key)
+    e.update(token=my, state="loading")
+    LIVE[sid] = {k: v[k] for k in LIVE_KEYS}
+    keep = gr.update()
+    msg = "Đang áp dụng thông số mới…" if diff else "Đang chạy tiếp…"
+    if any(k in diff for k in ("model", "custom", "device", "imgsz")):
+        msg = "Đang nạp model mới… (lần đầu với GPU Intel mất 10–20 giây)"
+    yield (keep, wait_html(msg), *[keep] * (N_VIEW[mode] - 2), *controls("loading", RESUME_LABEL), "")
+    try:
+        job.apply(cfg)
+    except Exception as ex:                        # noqa: BLE001
+        e["state"] = "paused"
+        raise gr.Error(f"Không áp dụng được thông số mới: {ex}") from ex
+    if TOKEN.get(key) != my:
+        return
+    e.update(state="running", vals=watch_snapshot(mode, st, v), dev_label=resolve_device(v["device"]).label,
+             total=total_seconds(st, v["start"], v["duration"]))
+    yield from drive(key, job, my)
+
+
+def pause(mode, st, *vals, request: gr.Request):
+    """⏸ Tạm dừng: vòng lặp dừng ở frame kế tiếp, giữ nguyên trạng thái để chạy tiếp."""
+    key = (request.session_hash, mode)
+    e = SESS.get(key)
+    if not e or e["state"] not in ("loading", "running"):
+        return gr.update(), gr.update()
+    STOP[key] = e["token"]
+    return wait_html("Đang tạm dừng…"), pending_html(key, st, dict(zip(PARAMS, vals)), state="paused")
+
+
+def finish(mode, request: gr.Request):
+    """⏹ Kết thúc: đang chạy -> vòng lặp tự kết thúc; đang tạm dừng -> kết thúc ngay (đóng video, ghi file cuối)."""
+    key = (request.session_hash, mode)
+    e = SESS.get(key)
+    keep = gr.update()
+    if not e or e["state"] not in ACTIVE:
+        return (*[keep] * N_VIEW[mode], *controls("idle"), keep)
+    if e["state"] in ("loading", "running"):
+        FINISH[key] = e["token"]
+        return (keep, wait_html("Đang kết thúc…"), *[keep] * (N_VIEW[mode] - 2), keep, keep, keep, keep, keep)
+    job, step = e["job"], e["step"]
+    step = dataclasses.replace(step, paused=False, done=True, outputs=job.finalize())
+    e.update(state="done", job=None, step=step)
+    new_token(key)
+    return (*view(mode, job, step, e, final=True), *controls("done"), "")
 
 
 def detect_kpis(job):
@@ -616,46 +806,6 @@ def summary_table(job):
 
 
 # ====================================================================== tab Lưu lượng
-def run_count(st, *vals, request: gr.Request):
-    if len(st["line"]) != 2:
-        raise gr.Error("Chưa có vạch: sang tab ① Vẽ vạch, click 2 điểm trên ảnh (hoặc ↺ Khôi phục gợi ý).")
-    sid = request.session_hash
-    v = dict(zip(PARAMS, vals))
-    line = Line(tuple(st["line"][0]), tuple(st["line"][1])).to_dict()
-    cfg = build_cfg(st, v, line=line, k=int(v["k"]), confirm=int(v["confirm"]),
-                    margin=float(v["margin"]) if v["margin"] else None, stabilize=bool(v["stabilize"]))
-    my = start_run(sid, "count", st, v)
-    superseded = lambda: RUN.get(sid) != my          # noqa: E731
-    dev_label = resolve_device(v["device"]).label
-    keep = gr.update()
-    try:
-        yield (keep, wait_html(f"Đang nạp model trên {dev_label}… (lần đầu với GPU Intel mất 10–20 giây)"),
-               keep, keep, keep, keep, None, None, gr.update(value=RERUN_LABEL), "")
-        job = CountJob(st["video"], cfg, out_dir("count", st["video"]))
-        total = total_seconds(st, v["start"], v["duration"])
-        th = Throttle(v["disp_fps"])
-        for step in job.run(should_stop=lambda: superseded() or STOP.get(sid) == my):
-            if superseded():
-                continue
-            apply_live(sid, job, th)
-            extra = f" · bù rung lỗi {job.stab.n_fail} lần" if job.stab and job.stab.n_fail else ""
-            if step.done:
-                yield (rgb(step.vis), status_html(step, dev_label, total, extra), count_kpis(job), counts_table(job),
-                       events_table(job), count_plot(job, step.t),
-                       str(step.outputs["video"]) if "video" in step.outputs else None,
-                       [str(p) for p in step.outputs.values()], gr.update(value=RUN_LABEL), "")
-                return
-            img, tbl, plot = th.due(time.time(), force_tbl=bool(step.new_events))
-            if not (img or tbl):
-                continue
-            yield (rgb(step.vis) if img else keep, status_html(step, dev_label, total, extra) if tbl else keep,
-                   count_kpis(job) if tbl else keep, counts_table(job) if tbl else keep,
-                   events_table(job) if tbl else keep, count_plot(job, step.t) if plot else keep, keep, keep,
-                   keep, keep)
-    finally:
-        end_run(sid, my)
-
-
 def _sum(job, groups):
     rows = {r["group"]: r for r in job.counter.table()}
     return sum(rows[g]["in"] for g in groups), sum(rows[g]["out"] for g in groups)
@@ -709,14 +859,6 @@ def count_plot(job, t_now: float):
     return pd.DataFrame(rows)
 
 
-def stop(request: gr.Request):
-    sid = request.session_hash
-    if sid in RUNNING:
-        STOP[sid] = RUNNING[sid]["token"]
-        return wait_html("Đang dừng… kết quả tới frame hiện tại vẫn được lưu.")
-    return gr.update()
-
-
 def gradio_fn(fn):
     """Bọc hàm (st, *vals, request=...) thành hàm có chữ ký tường minh (st, <19 thông số>, request): Gradio chỉ
     truyền gr.Request cho tham số vị trí có chú thích kiểu, không truyền vào tham số keyword sau *args."""
@@ -759,12 +901,48 @@ HEADER = """<div style="padding:4px 0 2px 0">
 <div style="font-size:1.6rem;font-weight:800">Đếm người & phương tiện bằng YOLO</div>
 <div style="opacity:.8">Làm theo các bước ① → ④ ở cột trái, vẽ vạch ở tab ①, rồi chạy tab ② <b>Mật độ</b> hoặc
 ③ <b>Lưu lượng</b>. Video có ★ đã có sẵn vạch và thông số gợi ý. Ô có <b>⚡</b> đổi lúc đang chạy là áp dụng ngay;
-ô có <b>↻</b> cần bấm <i>Chạy lại</i>. Không rõ ô nào: xem tab <b>❓ Hướng dẫn</b>.
+ô có <b>↻</b> áp dụng khi bấm <i>⏸ Tạm dừng</i> rồi <i>▶ Chạy tiếp</i> (k, c, m, vạch, ROI: đếm lại từ đầu, không chạy
+lại model; còn lại: từ chỗ dừng). Ô có <b>⟲</b> chỉ đổi được khi <i>Chạy lại từ đầu</i>. Không rõ ô nào: xem tab
+<b>❓ Hướng dẫn</b>.
 Dữ liệu: <b>D3</b> = cổng · <b>D7</b> = nhà giữ xe · <b>C8</b> = tầng hầm.</div></div>"""
 
 COUNT_HELP = """**Cách đếm:** điểm chân (tâm cạnh đáy box) đi hết qua **dải vàng** quanh vạch và ở phía bên kia ≥ **c** frame
 → +1 lượt. Chiều mũi tên = **VÀO**, ngược lại = **RA**, **RÒNG = VÀO − RA**. Vào rồi quay ra = 1 VÀO + 1 RA.
 Chỉ tính đối tượng đã xuất hiện ≥ **k** frame. Nhiều "track quay đầu" = vạch đặt chưa tốt (chỗ đứng chờ / chỗ rẽ)."""
+
+
+def run_buttons():
+    """4 nút điều khiển một tab. Lúc đầu chỉ Chạy bấm được."""
+    with gr.Row():
+        b_run = gr.Button(RUN_LABEL, variant="primary", min_width=120)
+        b_pause = gr.Button(PAUSE_LABEL, interactive=False, min_width=110)
+        b_resume = gr.Button(RESUME_LABEL, variant="primary", interactive=False, min_width=120)
+        b_finish = gr.Button(FINISH_LABEL, interactive=False, min_width=110)
+    return b_run, b_pause, b_resume, b_finish
+
+
+def for_mode(fn, mode):
+    """Gắn tab (detect / count) vào hàm xử lý chung, giữ nguyên chữ ký còn lại (cho gradio_fn đọc)."""
+    import functools
+    import inspect
+
+    sig = inspect.signature(fn)
+    params = [p.replace(annotation=gr.Request) if name == "request" else p   # chú thích thật, không phải chuỗi
+              for name, p in sig.parameters.items() if name != "mode"]
+    if inspect.isgeneratorfunction(fn):
+        @functools.wraps(fn)
+        def wrapper(*a, **kw):
+            yield from fn(mode, *a, **kw)
+    else:
+        @functools.wraps(fn)
+        def wrapper(*a, **kw):
+            return fn(mode, *a, **kw)
+    wrapper.__signature__ = sig.replace(parameters=params)
+    if "request" in sig.parameters:
+        wrapper.__annotations__ = {"request": gr.Request}
+    else:
+        wrapper.__annotations__ = {}
+    return wrapper
 
 
 def build_ui():
@@ -810,14 +988,14 @@ def build_ui():
                     conf = gr.Slider(0.01, 0.95, value=default.conf, step=0.001, label="conf (ngưỡng tin cậy) ↻",
                                      info="mặc định = ngưỡng F1 trên val của model")
                     with gr.Row():
-                        start = gr.Number(0, label="Bắt đầu (giây) ↻")
+                        start = gr.Number(0, label="Bắt đầu (giây) ⟲")
                         duration = gr.Number(0, label="Độ dài (giây, 0 = hết video) ↻")
                     roi_blackout = gr.Checkbox(False, label="Tô đen ngoài ROI trước khi detect ↻")
                     with gr.Row():
                         show_ids = gr.Checkbox(True, label="Hiện ID ⚡")
                         show_trails = gr.Checkbox(True, label="Hiện vết ⚡")
                         show_conf = gr.Checkbox(False, label="Hiện conf ⚡ (tab ②)")
-                    save_video = gr.Checkbox(True, label="Tạo video phát lại khi xong (H.264) ↻")
+                    save_video = gr.Checkbox(True, label="Tạo video phát lại (H.264, có khi bấm Kết thúc hoặc chạy hết) ↻")
 
             # ------------------------------------------------ cột phải: các tab
             with gr.Column(scale=8):
@@ -827,7 +1005,7 @@ def build_ui():
                                     "**dải trễ**). Chuyển sang *Vùng ROI* để click nhiều điểm khoanh vùng quan tâm "
                                     "(không bắt buộc). Video có ★ đã được đặt sẵn vạch gợi ý.")
                         setup_img = gr.Image(show_label=False, interactive=False, format="jpeg", height=520)
-                        frame_sl = gr.Slider(0, 1, value=0, step=1, label="Frame dùng để vẽ (cũng là mốc bù rung) ↻")
+                        frame_sl = gr.Slider(0, 1, value=0, step=1, label="Frame dùng để vẽ (cũng là mốc bù rung) ⟲")
                         with gr.Row():
                             draw_mode = gr.Radio(["Vạch đếm (2 điểm)", "Vùng ROI (nhiều điểm)"],
                                                  value="Vạch đếm (2 điểm)", show_label=False, scale=2)
@@ -842,9 +1020,7 @@ def build_ui():
                     with gr.Tab("② Mật độ"):
                         gr.Markdown("Đếm số người, xe máy, xe đạp **đang có trong từng frame** (nếu đã vẽ ROI thì "
                                     "chỉ đếm trong ROI). Đây là *mật độ*, không phải lưu lượng.")
-                        with gr.Row():
-                            d_run = gr.Button(RUN_LABEL, variant="primary")
-                            d_stop = gr.Button("⏹ Dừng")
+                        d_run, d_pause, d_resume, d_finish = run_buttons()
                         d_pending = gr.HTML()
                         d_status = gr.HTML()
                         d_kpi = gr.HTML()
@@ -868,9 +1044,7 @@ def build_ui():
                                                info="0 = tự động (1% chiều cao)")
                             stabilize = gr.Checkbox(True, label="Bù rung camera ↻")
                         kc_md = gr.Markdown(kc_text(5, 2, sug["stride"], empty_state()))
-                        with gr.Row():
-                            c_run = gr.Button(RUN_LABEL, variant="primary")
-                            c_stop = gr.Button("⏹ Dừng")
+                        c_run, c_pause, c_resume, c_finish = run_buttons()
                         c_pending = gr.HTML()
                         c_status = gr.HTML()
                         c_kpi = gr.HTML()
@@ -893,7 +1067,7 @@ def build_ui():
         params = [model, custom, device, imgsz, stride, conf, start, duration, roi_blackout, save_video,
                   disp_fps, realtime, show_ids, show_trails, show_conf, k, confirm, margin, stabilize]
         assert len(params) == len(PARAMS)
-        pending_out = [d_pending, c_pending]
+        pending_out = [d_pending, c_pending, d_resume, c_resume]
 
         def then_pending(ev):
             """Sau mọi sự kiện sửa vạch / ROI / thông số: cập nhật cảnh báo "đã đổi khi đang chạy"."""
@@ -925,16 +1099,19 @@ def build_ui():
               gradio_fn(on_param_change), [st] + params, pending_out, queue=False, show_progress="hidden")
         gr.on([c.change for c in (disp_fps, realtime, show_ids, show_trails, show_conf)], set_live,
               [disp_fps, realtime, show_ids, show_trails, show_conf], None, queue=False, show_progress="hidden")
-        # Chạy / Chạy lại: bấm khi đang chạy -> lần cũ tự dừng (số thứ tự RUN đổi) và lần mới chạy song song
-        # trong khoảnh khắc chuyển giao, nên cần trigger_mode="multiple" và không giới hạn số lần chạy đồng thời.
+        # Chạy / Chạy lại / Chạy tiếp: bấm khi đang chạy -> vòng lặp cũ tự dừng (token đổi) trong lúc vòng mới bắt
+        # đầu, nên cần trigger_mode="multiple" và không giới hạn số lần chạy đồng thời.
         run_kw = dict(trigger_mode="multiple", concurrency_limit=None)
-        d_run.click(gradio_fn(run_detect), [st] + params,
-                    [d_img, d_status, d_kpi, d_plot, d_sum, d_video, d_files, d_run, d_pending], **run_kw)
-        d_stop.click(stop, None, d_status, queue=False)
-        c_run.click(gradio_fn(run_count), [st] + params,
-                    [c_img, c_status, c_kpi, c_counts, c_events, c_plot, c_video, c_files, c_run, c_pending],
-                    **run_kw)
-        c_stop.click(stop, None, c_status, queue=False)
+        tabs = {"detect": ([d_img, d_status, d_kpi, d_plot, d_sum, d_video, d_files],
+                           [d_run, d_pause, d_resume, d_finish], d_pending),
+                "count": ([c_img, c_status, c_kpi, c_counts, c_events, c_plot, c_video, c_files],
+                          [c_run, c_pause, c_resume, c_finish], c_pending)}
+        for mode, (view_out, (b_run, b_pause, b_resume, b_finish), pend) in tabs.items():
+            outs = view_out + [b_run, b_pause, b_resume, b_finish, pend]
+            b_run.click(gradio_fn(for_mode(start_run, mode)), [st] + params, outs, **run_kw)
+            b_resume.click(gradio_fn(for_mode(resume_run, mode)), [st] + params, outs, **run_kw)
+            b_pause.click(gradio_fn(for_mode(pause, mode)), [st] + params, [view_out[1], pend], queue=False)
+            b_finish.click(for_mode(finish, mode), None, outs)
     return demo
 
 

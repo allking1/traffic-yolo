@@ -136,14 +136,14 @@ class TrackState:
     side: int | None = None          # phía đã xác nhận gần nhất
     birth_side: int | None = None
     last_pt: np.ndarray | None = None  # điểm neo cuối cùng ở phía `side`
-    cand_n: int = 0                  # số frame (tính cả frame ở trong dải không làm reset) ở phía ngược
+    cand_n: float = 0                  # số frame (tính cả frame ở trong dải không làm reset) ở phía ngược
     cand_first: tuple | None = None  # (pt, frame, t) của frame đầu tiên ở phía ngược
-    n_obs: int = 0
+    n_obs: float = 0                 # số bước đã thấy (có trọng số, xem LineCounter)
     n_person: int = 0
     on_vehicle_n: int = 0
     votes: dict = field(default_factory=lambda: {c: 0.0 for c in CLASSES})
     events: list = field(default_factory=list)
-    last_seen: int = 0               # bước xử lý (không phải frame video) lần cuối thấy
+    last_seen: float = 0               # bước xử lý (không phải frame video) lần cuối thấy
     last_anchor: np.ndarray | None = None  # điểm neo gần nhất (hệ tọa độ frame) để vẽ
     finished: bool = False
 
@@ -179,7 +179,13 @@ class LineCounter:
     confirm: số frame (c) điểm neo phải ở phía mới thì mới xác nhận qua vạch.
     margin: nửa bề rộng dải trễ (px, trong hệ tọa độ của vạch).
     lost_after: track không được thấy quá số bước xử lý này thì coi là kết thúc.
+
+    Trọng số bước `w` (mặc định 1): k, confirm, lost_after đo bằng số bước xử lý ở stride HIỆN TẠI. Khi một lần
+    chạy đổi stride giữa chừng (tạm dừng -> chạy tiếp), frame xử lý ở stride s_i được tính w = s_i / stride hiện
+    tại bước, để k, c giữ đúng ý nghĩa thời gian trên cả video (vd. đoạn đầu stride 6, nay stride 2: mỗi frame
+    đoạn đầu = 3 bước).
     """
+    EPS = 1e-9   # cộng dồn trọng số thực (vd. 1/3) không làm lệch phép so sánh với k, confirm
 
     def __init__(self, line: Line, margin: float, k: int = 5, confirm: int = 2, lost_after: int = 61,
                  rider_expand: float = 0.15, rider_frac: float = 0.5):
@@ -191,13 +197,14 @@ class LineCounter:
         self.active: set[int] = set()               # track chưa kết thúc
         self.events: list[CrossEvent] = []          # mọi lượt (kể cả chờ/hủy), theo thứ tự tạo
         self.counts = {g: {IN: 0, OUT: 0} for g in GROUPS}
-        self.step = 0
+        self.step = 0.0
 
     # ------------------------------------------------------------------ cập nhật
-    def update(self, frame: int, t: float, obs: list[Obs], H: np.ndarray | None = None) -> list[CrossEvent]:
-        """Xử lý một frame. H: frame -> hệ tọa độ của vạch (bù rung); None = cùng hệ.
+    def update(self, frame: int, t: float, obs: list[Obs], H: np.ndarray | None = None,
+               w: float = 1.0) -> list[CrossEvent]:
+        """Xử lý một frame. H: frame -> hệ tọa độ của vạch (bù rung); None = cùng hệ. w: trọng số bước (xem lớp).
         Trả về các lượt vừa được ĐẾM ở frame này (gồm lượt chờ vừa đủ k frame)."""
-        self.step += 1
+        self.step += w
         newly: list[CrossEvent] = []
         vehicles = [o.xyxy for o in obs if o.cls in VEHICLES]
         for o in obs:
@@ -207,7 +214,7 @@ class LineCounter:
             if st is None or st.finished:
                 st = self.tracks[o.tid] = TrackState(o.tid)
                 self.active.add(o.tid)
-            st.n_obs += 1
+            st.n_obs += w
             st.last_seen = self.step
             st.votes[o.cls] += float(o.conf)
             a_frame = anchor_of(o.xyxy)
@@ -216,12 +223,12 @@ class LineCounter:
                 st.n_person += 1
                 if any(inside_expanded(a_frame, v, self.rider_expand) for v in vehicles):
                     st.on_vehicle_n += 1
-            self._step_track(st, transform_pt(a_frame, H), frame, t)
+            self._step_track(st, transform_pt(a_frame, H), frame, t, w)
             newly += self._confirm_pending(st)
         self._expire()
         return newly
 
-    def _step_track(self, st: TrackState, a: np.ndarray, frame: int, t: float) -> None:
+    def _step_track(self, st: TrackState, a: np.ndarray, frame: int, t: float, w: float = 1.0) -> None:
         s = self.line.side(a, self.margin)
         if s == 0:
             return
@@ -232,10 +239,10 @@ class LineCounter:
         if s == st.side:
             st.last_pt, st.cand_n, st.cand_first = a, 0, None
             return
-        st.cand_n += 1
+        st.cand_n += w
         if st.cand_first is None:
             st.cand_first = (a, frame, t)
-        if st.cand_n < self.confirm:
+        if st.cand_n + self.EPS < self.confirm:
             return
         first_pt, f0, t0 = st.cand_first
         if self.line.crossed_by(st.last_pt, first_pt):
@@ -250,7 +257,7 @@ class LineCounter:
         st.side, st.last_pt, st.cand_n, st.cand_first = s, a, 0, None
 
     def _confirm_pending(self, st: TrackState) -> list[CrossEvent]:
-        if st.n_obs < self.k:
+        if st.n_obs + self.EPS < self.k:
             return []
         out = []
         for e in st.events:
@@ -272,7 +279,7 @@ class LineCounter:
                     e.uturn = True
 
     def _expire(self) -> None:
-        for tid in [t for t in self.active if self.step - self.tracks[t].last_seen > self.lost_after]:
+        for tid in [t for t in self.active if self.step - self.tracks[t].last_seen > self.lost_after + self.EPS]:
             self._finalize(self.tracks[tid])
 
     def _finalize(self, st: TrackState) -> None:

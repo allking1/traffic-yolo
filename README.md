@@ -13,6 +13,7 @@ Giao diện local có hai chức năng: **mật độ** (số người, xe máy,
 - Cài trên máy mới: [docs/team_setup.md](docs/team_setup.md). Gồm clone, conda, PyTorch theo loại máy, tải `weights/` và video từ Drive.
 - Mở: bấm đúp `run_demo.bat` (Windows), hoặc `python -X utf8 app/demo.py` rồi vào http://127.0.0.1:7860.
 - Cách dùng, ý nghĩa từng ô, cơ chế đếm: [docs/demo_guide.md](docs/demo_guide.md) (cũng có trong tab "❓ Hướng dẫn").
+- ByteTrack, k/c/m, cách tính VÀO/RA/quay đầu kèm ví dụ, so sánh tracker (dùng cho báo cáo): [docs/tracking_counting.md](docs/tracking_counting.md).
 - Kiểm tra máy: `python -X utf8 scripts/check_setup.py`.
 - Video có ★ đã có sẵn vạch, ROI, k, c, m gợi ý ([docs/count_presets.md](docs/count_presets.md)); nút 💾 lưu cấu hình riêng của bạn cho từng video.
 
