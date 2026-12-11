@@ -5,14 +5,20 @@ Hai chế độ:
   CountJob : `track` (ByteTrack) + LineCounter -> số lượt VÀO / RA qua vạch (LƯU LƯỢNG).
 
 Mỗi job có `run()` là generator: xử lý xong frame nào thì trả về một `Step` (ảnh đã vẽ + số liệu) ngay,
-nên giao diện hiện kết quả song song với lúc xử lý. Trên CPU, exp06 chạy ~142 ms/frame ở imgsz 960
-(~7 fps) -> không kịp thời gian thực; dùng stride để bỏ bớt frame.
+nên giao diện hiện kết quả song song với lúc xử lý.
+
+Tốc độ (đo trên Core Ultra 5 125H, exp06, imgsz 960): model PyTorch CPU ~140-175 ms/frame là nút thắt;
+OpenVINO trên iGPU ~32 ms; GPU NVIDIA vài ms. Phần còn lại được giữ nhỏ:
+  - vẽ trên ảnh ĐÃ thu về cỡ hiển thị (mặc định rộng 1280), không vẽ trên ảnh 1920x1080 gốc;
+  - bù rung (ORB + RANSAC ~140 ms một lần) chỉ tính lại mỗi `stab_every` = 10 frame;
+  - video kết quả ghi H.264 qua imageio-ffmpeg (~4 ms/frame, trình duyệt phát được).
+Thời gian từng công đoạn được đo và trả về trong Step.timings để thấy chỗ chậm.
 
 Tọa độ:
-  - "frame": tọa độ pixel của frame đang xử lý.
-  - "tham chiếu" (ref): tọa độ của frame mà người dùng vẽ vạch / ROI. Không bù rung thì hai hệ trùng nhau.
-    Bù rung: Stabilizer tìm H (frame -> ref) mỗi frame; điểm neo đưa sang ref để xét qua vạch / trong ROI,
-    còn vạch / ROI đưa ngược ra frame (H^-1) để vẽ.
+  - "frame": pixel của frame gốc đang xử lý.
+  - "tham chiếu" (ref): pixel của frame người dùng vẽ vạch / ROI. Không bù rung thì trùng "frame".
+    Bù rung: H (frame -> ref) mỗi frame; điểm neo đưa sang ref để xét qua vạch / trong ROI.
+  - "canvas": ảnh hiển thị = frame thu nhỏ theo tỉ lệ S. Vạch / ROI vẽ lên canvas qua M = S · H^-1.
 """
 from __future__ import annotations
 
@@ -34,10 +40,11 @@ from gatecount.paths import REPO
 
 BASE_TRACKER = REPO / "configs" / "tracker" / "bytetrack.yaml"
 TRACK_CONF = 0.1   # conf đưa vào tracker: ByteTrack cần cả box yếu cho tầng ghép thứ 2
-CLASS_COLORS = {"person": (60, 200, 60), "bicycle": (255, 190, 0), "motorbike": (200, 60, 255)}       # BGR
-GROUP_COLORS = {"pedestrian": (60, 200, 60), "rider": (0, 165, 255), "bicycle": (255, 190, 0),
-                "motorbike": (200, 60, 255)}
+CLASS_COLORS = {"person": (80, 200, 80), "bicycle": (255, 170, 30), "motorbike": (220, 90, 230)}      # BGR
+GROUP_COLORS = {"pedestrian": (80, 200, 80), "rider": (0, 165, 255), "bicycle": (255, 170, 30),
+                "motorbike": (220, 90, 230)}
 CLASS_VI = {"person": "Người", "bicycle": "Xe đạp", "motorbike": "Xe máy"}
+GROUP_SHORT = {"pedestrian": "Đi bộ", "rider": "Trên xe", "bicycle": "Xe đạp", "motorbike": "Xe máy"}
 
 
 # ====================================================================== cấu hình
@@ -52,7 +59,8 @@ class RunConfig:
     duration: float = 0.0              # 0 = tới hết video
     roi: list | None = None            # đa giác [[x, y], ...] trong hệ tham chiếu; None = cả khung
     roi_blackout: bool = False         # tô đen ngoài ROI trước khi detect (giống ảnh lúc train)
-    device: str | None = None
+    backend: str = "torch"             # torch | openvino
+    device: str | None = None          # tham số device của ultralytics: None (tự chọn), "cpu", "0", "intel:gpu"
     # --- chỉ dùng cho đếm qua vạch
     line: dict | None = None           # {"p1": [x, y], "p2": [x, y]} trong hệ tham chiếu
     ref_frame: int = 0                 # frame dùng để vẽ vạch / ROI (= ảnh tham chiếu khi bù rung)
@@ -60,12 +68,16 @@ class RunConfig:
     k: int = 5
     confirm: int = 2
     stabilize: bool = False
-    stab_every: int = 5                # bù rung: tính lại H mỗi n frame xử lý
+    stab_every: int = 10               # bù rung: tính lại H mỗi n frame xử lý
     track_buffer: int = 60
     iou: float = 0.7                   # ngưỡng IoU của NMS
-    # --- output
+    # --- hiển thị / output
+    realtime: bool = False             # chờ cho khớp thời gian thực nếu máy nhanh hơn (xem như phát video)
+    show_ids: bool = True
+    show_trails: bool = True
+    show_conf: bool = False
     save_video: bool = False
-    out_width: int = 1280
+    out_width: int = 1280              # chiều rộng ảnh hiển thị và video kết quả
 
     def to_json(self, path: Path) -> None:
         path.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=2), encoding="utf-8")
@@ -87,6 +99,7 @@ class Step:
     speed: float                    # so với thời gian thực của video (1 = kịp thời gian thực)
     frame_counts: dict | None = None
     new_events: list = field(default_factory=list)
+    timings: dict = field(default_factory=dict)   # ms trung bình mỗi công đoạn
     done: bool = False
     outputs: dict = field(default_factory=dict)
 
@@ -160,18 +173,23 @@ def in_polygon(pt, poly: np.ndarray | None) -> bool:
     return cv2.pointPolygonTest(poly.astype(np.float32), (float(pt[0]), float(pt[1])), False) >= 0
 
 
-def project(pts, H_inv: np.ndarray | None) -> np.ndarray:
-    """Điểm hệ tham chiếu -> hệ frame (H_inv = H^-1). None = không đổi."""
+def project(pts, M: np.ndarray | None) -> np.ndarray:
+    """Biến đổi điểm qua ma trận 3x3 M (vd. tham chiếu -> frame = H^-1, hoặc -> canvas = S · H^-1)."""
     pts = np.asarray(pts, np.float64).reshape(-1, 2)
-    if H_inv is None:
+    if M is None:
         return pts
-    return cv2.perspectiveTransform(pts.reshape(-1, 1, 2), H_inv).reshape(-1, 2)
+    return cv2.perspectiveTransform(pts.reshape(-1, 1, 2), M).reshape(-1, 2)
+
+
+def pace_delay(video_elapsed: float, wall_elapsed: float, max_sleep: float = 1.0) -> float:
+    """Số giây cần chờ để video không chạy nhanh hơn thời gian thực (máy GPU mạnh). Máy chậm -> 0."""
+    return float(max(0.0, min(max_sleep, video_elapsed - wall_elapsed)))
 
 
 def preset_roi(video: str | Path, frame: np.ndarray) -> list | None:
     """ROI khai báo sẵn (configs/videos.yaml + configs/roi/gate.yaml), đưa về đúng frame người dùng đang vẽ:
     khớp frame với ảnh tham chiếu của setup bằng Stabilizer rồi chiếu đa giác qua H^-1.
-    Trả về None nếu video chưa đăng ký."""
+    Trả về None nếu video chưa đăng ký. Thiếu ảnh tham chiếu (máy khác) -> dùng đa giác gốc."""
     from gatecount.roi import make_stabilizer, roi_for_setup
     from gatecount.videos import video_entry
     try:
@@ -184,7 +202,7 @@ def preset_roi(video: str | Path, frame: np.ndarray) -> list | None:
     try:
         reg = make_stabilizer(setup).register(frame)
         H = reg.H if reg.ok else None
-    except Exception:  # noqa: BLE001  thiếu ảnh tham chiếu -> dùng đa giác gốc
+    except Exception:  # noqa: BLE001
         pass
     return roi.polygon_in_frame(w, h, H).tolist()
 
@@ -193,16 +211,19 @@ class FrameStabilizer:
     """Bù rung tổng quát: ảnh tham chiếu = frame vẽ vạch; keypoint lấy ở mọi chỗ TRỪ các box detect được
     trên ảnh đó (người, xe đang di chuyển không phải nền tĩnh). Không cần ROI vẽ sẵn."""
 
-    def __init__(self, ref_img: np.ndarray, ref_boxes: np.ndarray, every: int = 5):
+    def __init__(self, ref_img: np.ndarray, ref_boxes: np.ndarray, every: int = 10, work_w: int = 960,
+                 n_features: int = 5000):
         """every: tính lại H mỗi `every` frame xử lý, các frame giữa dùng lại H gần nhất. Camera trôi chậm
-        (vài chục px mỗi phút) nên sai số không đáng kể, còn chi phí ORB + RANSAC (~150 ms/frame) giảm `every` lần."""
+        (vài chục px mỗi phút) nên sai số không đáng kể.
+        work_w / n_features: đo trên 60 frame v12, 960/5000 khớp 60/60 (ít nhất 79 inlier, ~140 ms một lần);
+        640/3000 chỉ khớp 15/60 -> giữ 960/5000 và giảm chi phí bằng `every` (trung bình ~14 ms/frame)."""
         from gatecount.stabilize import Stabilizer
         h, w = ref_img.shape[:2]
         mask = np.full((h, w), 255, np.uint8)
         for x1, y1, x2, y2 in np.asarray(ref_boxes).reshape(-1, 4).astype(int):
             pad = int(0.1 * max(x2 - x1, y2 - y1))
             cv2.rectangle(mask, (x1 - pad, y1 - pad), (x2 + pad, y2 + pad), 0, -1)
-        self.stab = Stabilizer(ref_img, mask)
+        self.stab = Stabilizer(ref_img, mask, work_w=work_w, n_features=n_features)
         self.last_H: np.ndarray | None = np.eye(3)
         self.n_fail = 0
         self.every = max(1, int(every))
@@ -220,6 +241,35 @@ class FrameStabilizer:
         return self.last_H
 
 
+class VideoSink:
+    """Ghi video kết quả. Ưu tiên H.264 (imageio-ffmpeg, trình duyệt phát được); thiếu thì mp4v của OpenCV."""
+
+    def __init__(self, path: Path, fps: float, size: tuple[int, int]):
+        self.path, self.h264 = Path(path).with_suffix(".mp4"), False
+        try:
+            import imageio_ffmpeg
+            self._w = imageio_ffmpeg.write_frames(
+                str(self.path), size, pix_fmt_in="bgr24", pix_fmt_out="yuv420p", fps=fps, codec="libx264",
+                quality=None, macro_block_size=2, ffmpeg_log_level="error",
+                output_params=["-crf", "23", "-preset", "veryfast", "-movflags", "+faststart"])
+            self._w.send(None)
+            self.h264 = True
+        except ImportError:
+            self._w = cv2.VideoWriter(str(self.path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
+
+    def write(self, frame: np.ndarray) -> None:
+        if self.h264:
+            self._w.send(np.ascontiguousarray(frame))
+        else:
+            self._w.write(frame)
+
+    def close(self) -> None:
+        if self.h264:
+            self._w.close()
+        else:
+            self._w.release()
+
+
 # ====================================================================== vẽ
 _FONT_CACHE: dict = {}
 
@@ -227,22 +277,23 @@ _FONT_CACHE: dict = {}
 def _font(size: int):
     from PIL import ImageFont
     if size not in _FONT_CACHE:
-        try:
-            _FONT_CACHE[size] = ImageFont.truetype("arial.ttf", size)
-        except OSError:
+        for name in ("arial.ttf", "Arial.ttf", "DejaVuSans.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf"):
             try:
-                _FONT_CACHE[size] = ImageFont.truetype("DejaVuSans.ttf", size)
+                _FONT_CACHE[size] = ImageFont.truetype(name, size)
+                break
             except OSError:
-                _FONT_CACHE[size] = ImageFont.load_default()
+                continue
+        else:
+            _FONT_CACHE[size] = ImageFont.load_default()
     return _FONT_CACHE[size]
 
 
-def draw_panel(img: np.ndarray, lines: list[tuple[str, tuple]], org=(12, 12), size: int | None = None) -> None:
+def draw_panel(img: np.ndarray, lines: list[tuple[str, tuple]], org=(10, 10), size: int | None = None) -> None:
     """Khung chữ (có dấu tiếng Việt, qua PIL) nền tối ở góc ảnh. lines: [(chuỗi, màu BGR), ...]. Sửa tại chỗ."""
     from PIL import Image, ImageDraw
     if not lines:
         return
-    size = size or max(14, img.shape[0] // 36)
+    size = size or max(14, img.shape[0] // 32)
     font = _font(size)
     pad, gap = size // 2, size // 4
     widths = [font.getbbox(s)[2] for s, _ in lines]
@@ -252,7 +303,7 @@ def draw_panel(img: np.ndarray, lines: list[tuple[str, tuple]], org=(12, 12), si
     if x1 <= x0 or y1 <= y0:
         return
     roi = img[y0:y1, x0:x1]
-    roi[:] = (roi * 0.35).astype(np.uint8)
+    roi[:] = (roi * 0.3).astype(np.uint8)
     pil = Image.fromarray(cv2.cvtColor(roi, cv2.COLOR_BGR2RGB))
     d = ImageDraw.Draw(pil)
     for i, (s, col) in enumerate(lines):
@@ -260,40 +311,46 @@ def draw_panel(img: np.ndarray, lines: list[tuple[str, tuple]], org=(12, 12), si
     img[y0:y1, x0:x1] = cv2.cvtColor(np.asarray(pil), cv2.COLOR_RGB2BGR)
 
 
-def draw_box(img, xyxy, color, label: str | None, thick: int) -> None:
+def draw_box(img, xyxy, color, label: str | None, thick: int, highlight: bool = False) -> None:
     x1, y1, x2, y2 = (int(round(v)) for v in xyxy)
+    if highlight:
+        cv2.rectangle(img, (x1 - 3, y1 - 3), (x2 + 3, y2 + 3), (255, 255, 255), thick + 2, cv2.LINE_AA)
     cv2.rectangle(img, (x1, y1), (x2, y2), color, thick, cv2.LINE_AA)
     if label:
-        fs = thick * 0.4
+        fs = 0.45
         (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, fs, 1)
-        cv2.rectangle(img, (x1, y1 - th - 6), (x1 + tw + 4, y1), color, -1)
-        cv2.putText(img, label, (x1 + 2, y1 - 4), cv2.FONT_HERSHEY_SIMPLEX, fs, (0, 0, 0), 1, cv2.LINE_AA)
+        cv2.rectangle(img, (x1, y1 - th - 5), (x1 + tw + 4, y1), color, -1)
+        cv2.putText(img, label, (x1 + 2, y1 - 3), cv2.FONT_HERSHEY_SIMPLEX, fs, (0, 0, 0), 1, cv2.LINE_AA)
 
 
-def draw_roi(img, poly_frame: np.ndarray | None) -> None:
-    if poly_frame is not None:
-        cv2.polylines(img, [np.round(poly_frame).astype(np.int32)], True, (0, 255, 255),
-                      max(2, img.shape[1] // 800), cv2.LINE_AA)
+def draw_roi(img, poly: np.ndarray | None) -> None:
+    if poly is not None:
+        cv2.polylines(img, [np.round(poly).astype(np.int32)], True, (0, 230, 255), 2, cv2.LINE_AA)
 
 
-def draw_line(img, line: Line, margin: float, H_inv: np.ndarray | None = None, flash: bool = False) -> None:
-    """Vạch + dải trễ (tô mờ) + mũi tên chỉ phía VÀO. Mọi tọa độ trong hệ tham chiếu, chiếu ra frame qua H_inv."""
+def draw_line(img, line: Line, margin: float, M: np.ndarray | None = None, flash: bool = False) -> None:
+    """Vạch + dải trễ (tô mờ) + mũi tên chỉ phía VÀO. Tọa độ trong hệ tham chiếu, chiếu lên ảnh qua M.
+    Chỉ hòa trộn màu trong hình chữ nhật bao quanh dải (nhanh hơn hòa trộn cả ảnh)."""
     p1, p2 = np.array(line.p1, float), np.array(line.p2, float)
     n = line.normal
-    band = project([p1 + n * margin, p2 + n * margin, p2 - n * margin, p1 - n * margin], H_inv)
-    over = img.copy()
-    cv2.fillPoly(over, [np.round(band).astype(np.int32)], (0, 255, 255))
-    cv2.addWeighted(over, 0.25, img, 0.75, 0, dst=img)
-    a, b = np.round(project([p1, p2], H_inv)).astype(int)
-    th = max(2, img.shape[1] // 500)
+    band = np.round(project([p1 + n * margin, p2 + n * margin, p2 - n * margin, p1 - n * margin], M)).astype(np.int32)
+    h, w = img.shape[:2]
+    bx0, by0 = np.clip(band.min(0), 0, [w, h])
+    bx1, by1 = np.clip(band.max(0) + 1, 0, [w, h])
+    if bx1 > bx0 and by1 > by0:
+        sub = img[by0:by1, bx0:bx1]
+        over = sub.copy()
+        cv2.fillPoly(over, [band - [bx0, by0]], (0, 255, 255))
+        cv2.addWeighted(over, 0.25, sub, 0.75, 0, dst=sub)
+    a, b = np.round(project([p1, p2], M)).astype(int)
+    th = max(2, w // 500)
     cv2.line(img, tuple(a), tuple(b), (0, 255, 0) if flash else (0, 255, 255), th + (2 if flash else 0), cv2.LINE_AA)
     mid = (p1 + p2) / 2
     L = max(40.0, line.length * 0.12)
-    s, e = np.round(project([mid, mid + n * L], H_inv)).astype(int)
+    s, e = np.round(project([mid, mid + n * L], M)).astype(int)
     cv2.arrowedLine(img, tuple(s), tuple(e), (0, 255, 255), th, cv2.LINE_AA, tipLength=0.3)
-    draw_panel(img, [("VÀO", (0, 255, 255))], org=(int(np.clip(e[0] + 6, 0, img.shape[1] - 80)),
-                                                    int(np.clip(e[1] - 10, 0, img.shape[0] - 40))),
-               size=max(14, img.shape[0] // 45))
+    draw_panel(img, [("VÀO", (0, 255, 255))], org=(int(np.clip(e[0] + 6, 0, w - 60)), int(np.clip(e[1] - 10, 0, h - 30))),
+               size=max(14, h // 40))
 
 
 def resize_w(img: np.ndarray, width: int) -> np.ndarray:
@@ -303,18 +360,44 @@ def resize_w(img: np.ndarray, width: int) -> np.ndarray:
     return cv2.resize(img, (int(img.shape[1] * s) // 2 * 2, int(img.shape[0] * s) // 2 * 2), interpolation=cv2.INTER_AREA)
 
 
+class Timer:
+    """Thời gian trung bình trượt (EMA) của từng công đoạn, tính bằng ms."""
+
+    def __init__(self, alpha: float = 0.1):
+        self.alpha, self.ms = alpha, {}
+
+    def add(self, name: str, seconds: float) -> None:
+        v = seconds * 1000
+        self.ms[name] = v if name not in self.ms else (1 - self.alpha) * self.ms[name] + self.alpha * v
+
+    def snapshot(self) -> dict:
+        return {k: round(v, 1) for k, v in self.ms.items()}
+
+
 # ====================================================================== job chung
 class _Job:
     mode = "?"
 
-    def __init__(self, video: str | Path, cfg: RunConfig, out_dir: Path, display_width: int = 1280):
+    def __init__(self, video: str | Path, cfg: RunConfig, out_dir: Path, display_width: int | None = None):
         self.video, self.cfg, self.out_dir = Path(video), cfg, Path(out_dir)
         self.meta = video_meta(self.video)
-        self.display_width = display_width
-        self.model = load_model(str(cfg.weights))
+        if display_width:
+            cfg.out_width = display_width
+        w, h = self.meta["w"], self.meta["h"]
+        s = min(1.0, cfg.out_width / w)
+        self.canvas_size = (max(2, int(w * s) // 2 * 2), max(2, int(h * s) // 2 * 2))
+        self.S = np.diag([self.canvas_size[0] / w, self.canvas_size[1] / h, 1.0])   # frame -> canvas
+        weights = cfg.weights
+        if cfg.backend == "openvino":
+            from gatecount.devices import openvino_weights
+            weights = openvino_weights(cfg.weights, cfg.imgsz, cfg.model_key)
+            if not cfg.device:
+                cfg.device = "intel:gpu"
+        self.model = load_model(str(weights))
         self.cmap = ClassMap(self.model.names)
         self.roi = None if not cfg.roi else np.asarray(cfg.roi, np.float64)
-        self.writer = None
+        self.sink: VideoSink | None = None
+        self.timer = Timer()
         self.out_dir.mkdir(parents=True, exist_ok=True)
 
     def _range(self) -> tuple[int, int]:
@@ -333,48 +416,61 @@ class _Job:
         out[m == 0] = 0
         return out
 
+    def _canvas(self, img: np.ndarray) -> np.ndarray:
+        return cv2.resize(img, self.canvas_size, interpolation=cv2.INTER_AREA) if self.S[0, 0] < 1 else img.copy()
+
     def _write(self, vis: np.ndarray) -> None:
         if not self.cfg.save_video:
             return
-        frame = resize_w(vis, self.cfg.out_width)
-        if self.writer is None:
-            p = self.out_dir / f"{self.mode}_{self.video.stem.replace(' ', '_')}.mp4"
-            fps = self.meta["fps"] / self.cfg.stride
-            self.writer = cv2.VideoWriter(str(p), cv2.VideoWriter_fourcc(*"mp4v"), fps, (frame.shape[1], frame.shape[0]))
-            self.video_path = p
-        self.writer.write(frame)
+        if self.sink is None:
+            p = self.out_dir / f"{self.mode}_{self.video.stem.replace(' ', '_')}"
+            self.sink = VideoSink(p, self.meta["fps"] / self.cfg.stride, (vis.shape[1], vis.shape[0]))
+        self.sink.write(vis)
 
     def _loop(self, process: Callable, should_stop: Callable[[], bool] | None) -> Iterator[Step]:
         f0, f1 = self._range()
         n_total = max(1, (f1 - f0 + self.cfg.stride - 1) // self.cfg.stride)
-        t0, n = time.time(), 0
         fps_video = self.meta["fps"]
-        last_fi, last_t = -1, 0.0
+        t0, n, last_fi, last_t = None, 0, -1, 0.0
+        t_prev = time.time()
         try:
             for fi, t, img in iter_frames(self.video, self.cfg.start, self.cfg.duration, self.cfg.stride):
+                now = time.time()
+                self.timer.add("đọc", now - t_prev)
+                if t0 is None:
+                    t0 = now                         # bắt đầu đồng hồ từ frame đầu (không tính lúc nạp model)
                 if should_stop and should_stop():
                     break
                 vis, extra = process(fi, t, img)
+                tw = time.time()
+                self._write(vis)
+                self.timer.add("ghi video", time.time() - tw)
                 n += 1
                 last_fi, last_t = fi, t
-                self._write(vis)
-                dt = max(1e-6, time.time() - t0)
-                fps = n / dt
-                yield Step(resize_w(vis, self.display_width), n, fi, t, min(1.0, n / n_total), fps,
-                           fps * self.cfg.stride / fps_video, **extra)
+                wall = time.time() - t0
+                if self.cfg.realtime:
+                    d = pace_delay((fi - f0) / fps_video, wall)
+                    if d > 0:
+                        time.sleep(d)
+                        wall += d
+                fps = n / max(1e-6, wall)
+                yield Step(vis, n, fi, t, min(1.0, n / n_total), fps, fps * self.cfg.stride / fps_video,
+                           timings=self.timer.snapshot(), **extra)
+                t_prev = time.time()
         finally:
-            if self.writer is not None:
-                self.writer.release()
+            if self.sink is not None:
+                self.sink.close()
         outputs = self.finish()
-        if self.writer is not None:
-            outputs["video"] = self.video_path
+        if self.sink is not None:
+            outputs["video"] = self.sink.path
         cfg_path = self.out_dir / "run_config.json"
         self.cfg.to_json(cfg_path)
         outputs["config"] = cfg_path
         last = getattr(self, "_last_vis", np.zeros((10, 10, 3), np.uint8))
-        fps = n / max(1e-6, time.time() - t0)
-        yield Step(resize_w(last, self.display_width), n, last_fi, last_t, 1.0, fps, fps * self.cfg.stride / fps_video,
-                   done=True, outputs=outputs)
+        wall = max(1e-6, time.time() - (t0 or time.time()))
+        fps = n / wall
+        yield Step(last, n, last_fi, last_t, 1.0, fps, fps * self.cfg.stride / fps_video,
+                   timings=self.timer.snapshot(), done=True, outputs=outputs)
 
     def finish(self) -> dict:
         return {}
@@ -394,24 +490,29 @@ class DetectJob(_Job):
 
     def _process(self, fi: int, t: float, img: np.ndarray):
         c = self.cfg
+        tm = time.time()
         r = self.model.predict(self._input(img, None), conf=c.conf, iou=c.iou, imgsz=c.imgsz,
                                classes=self.cmap.ids, device=c.device, verbose=False)[0]
+        self.timer.add("model", time.time() - tm)
+        td = time.time()
         counts = {k: 0 for k in CLASSES}
-        vis = img.copy()
-        th = max(2, img.shape[1] // 700)
+        vis = self._canvas(img)
+        s = self.S[0, 0]
         b = r.boxes
         for xyxy, ci, cf in zip(b.xyxy.tolist(), b.cls.int().tolist(), b.conf.tolist()):
             name = self.cmap(ci)
             if name is None or not in_polygon(anchor_of(xyxy), self.roi):
                 continue
             counts[name] += 1
-            draw_box(vis, xyxy, CLASS_COLORS[name], f"{cf:.2f}", th)
-        draw_roi(vis, self.roi)
+            draw_box(vis, [v * s for v in xyxy], CLASS_COLORS[name], f"{cf:.2f}" if c.show_conf else None, 2)
+        if self.roi is not None:
+            draw_roi(vis, project(self.roi, self.S))
         row = {"frame": fi, "t_sec": round(t, 3), **counts, "total": sum(counts.values())}
         self.rows.append(row)
-        draw_panel(vis, [(f"t = {t:6.1f} s   frame {fi}", (255, 255, 255))] +
+        draw_panel(vis, [(f"{t:6.1f} s", (255, 255, 255))] +
                    [(f"{CLASS_VI[k]}: {counts[k]}", CLASS_COLORS[k]) for k in CLASSES] +
                    [(f"Tổng: {row['total']}", (255, 255, 255))])
+        self.timer.add("vẽ", time.time() - td)
         self._last_vis = vis
         return vis, {"frame_counts": row}
 
@@ -455,6 +556,7 @@ class CountJob(_Job):
         self.trails: dict[int, deque] = {}
         self.track_rows: list[list] = []
         self.H_rows: list[list] = []
+        self.flash: dict[int, int] = {}          # tid vừa được đếm -> số frame còn tô sáng
         self.stab = None
         if c.stabilize:
             ref = read_frame(self.video, c.ref_frame)
@@ -462,18 +564,22 @@ class CountJob(_Job):
                                    verbose=False)[0]
             self.stab = FrameStabilizer(ref, r.boxes.xyxy.cpu().numpy(), every=c.stab_every)
         self._first = True
-        self._flash = 0
 
     def run(self, should_stop: Callable[[], bool] | None = None) -> Iterator[Step]:
         return self._loop(self._process, should_stop)
 
     def _process(self, fi: int, t: float, img: np.ndarray):
         c = self.cfg
+        ts = time.time()
         H = self.stab(img) if self.stab else None
         H_inv = np.linalg.inv(H) if H is not None else None
+        if self.stab:
+            self.timer.add("bù rung", time.time() - ts)
+        tm = time.time()
         r = self.model.track(self._input(img, H_inv), persist=not self._first, tracker=str(self.tracker_yaml),
                              conf=TRACK_CONF, iou=c.iou, imgsz=c.imgsz, classes=self.cmap.ids, device=c.device,
                              verbose=False)[0]
+        self.timer.add("model", time.time() - tm)
         self._first = False                     # frame đầu: persist=False -> tạo tracker mới cho lần chạy này
         obs = []
         b = r.boxes
@@ -489,39 +595,44 @@ class CountJob(_Job):
         if H is not None:
             self.H_rows.append([fi, *np.round(H.ravel(), 8).tolist()])
         new = self.counter.update(fi, t, obs, H)
-        if new:
-            self._flash = 3
-        vis = self._draw(img, obs, H_inv, t, fi)
-        self._flash = max(0, self._flash - 1)
+        for e in new:
+            self.flash[e.tid] = 4
+        td = time.time()
+        vis = self._draw(img, obs, H_inv, t, flash_line=bool(new))
+        self.timer.add("vẽ", time.time() - td)
+        self.flash = {k: v - 1 for k, v in self.flash.items() if v > 1}
         self._last_vis = vis
         return vis, {"new_events": new}
 
-    def _draw(self, img, obs, H_inv, t, fi):
-        vis = img.copy()
-        th = max(2, img.shape[1] // 700)
+    def _draw(self, img, obs, H_inv, t, flash_line=False):
+        c = self.cfg
+        vis = self._canvas(img)
+        S = self.S
+        M = S @ H_inv if H_inv is not None else S           # tham chiếu -> canvas
+        s = S[0, 0]
         if self.roi is not None:
-            draw_roi(vis, project(self.roi, H_inv))
-        draw_line(vis, self.line, self.counter.margin, H_inv, flash=self._flash > 0)
+            draw_roi(vis, project(self.roi, M))
+        draw_line(vis, self.line, self.counter.margin, M, flash=flash_line)
         alive = set()
         for o in obs:
             st = self.counter.tracks[o.tid]
-            g = st.group(self.counter.rider_frac)
-            col = GROUP_COLORS[g]
-            a = anchor_of(o.xyxy)
-            tr = self.trails.setdefault(o.tid, deque(maxlen=20))
-            tr.append(a)
+            col = GROUP_COLORS[st.group(self.counter.rider_frac)]
+            a = anchor_of(o.xyxy) * s
             alive.add(o.tid)
-            if len(tr) > 1:
-                cv2.polylines(vis, [np.round(np.array(tr)).astype(np.int32)], False, col, th, cv2.LINE_AA)
-            counted = any(e.status == "counted" for e in st.events)
-            draw_box(vis, o.xyxy, col, f"{o.tid}{'*' if counted else ''}", th)
-            cv2.circle(vis, (int(a[0]), int(a[1])), th + 2, col, -1)
-        for tid in [k for k in self.trails if k not in alive and self.counter.tracks.get(k, None) is not None
+            if c.show_trails:
+                tr = self.trails.setdefault(o.tid, deque(maxlen=10))
+                tr.append(a)
+                if len(tr) > 1:
+                    cv2.polylines(vis, [np.round(np.array(tr)).astype(np.int32)], False, col, 2, cv2.LINE_AA)
+            draw_box(vis, [v * s for v in o.xyxy], col, str(o.tid) if c.show_ids else None, 2,
+                     highlight=o.tid in self.flash)
+            cv2.circle(vis, (int(a[0]), int(a[1])), 3, col, -1)
+        for tid in [k for k in self.trails if k not in alive and self.counter.tracks.get(k) is not None
                     and self.counter.tracks[k].finished]:
             del self.trails[tid]
-        lines = [(f"t = {t:6.1f} s   frame {fi}", (255, 255, 255)), ("Nhóm        VÀO   RA   RÒNG", (200, 200, 200))]
+        lines = [(f"{t:6.1f} s", (255, 255, 255))]
         for row in self.counter.table():
-            lines.append((f"{row['name']:<14}{row['in']:>4}{row['out']:>5}{row['net']:>6}", GROUP_COLORS[row["group"]]))
+            lines.append((f"{GROUP_SHORT[row['group']]}: VÀO {row['in']} · RA {row['out']}", GROUP_COLORS[row["group"]]))
         draw_panel(vis, lines)
         return vis
 
@@ -556,7 +667,8 @@ def recount_from_tracks(tracks_csv: Path, line: Line, margin: float, k: int = 5,
                         stride_frames: int | None = None) -> LineCounter:
     """Đếm lại từ tracks.csv (không chạy model): dùng để quét k, confirm, margin, vị trí vạch ở bước I.
     Các frame không có box nào vẫn phải được tính là một bước (để track hết hạn đúng lúc): truyền
-    stride_frames = stride lúc chạy, hoặc để None thì suy ra từ khoảng cách nhỏ nhất giữa các frame."""
+    stride_frames = stride lúc chạy, hoặc để None thì suy ra từ khoảng cách nhỏ nhất giữa các frame.
+    Homography chỉ được ghi mỗi frame xử lý; frame nào thiếu thì dùng H gần nhất trước đó."""
     import pandas as pd
     df = pd.read_csv(tracks_csv)
     Hs = {}
@@ -572,11 +684,12 @@ def recount_from_tracks(tracks_csv: Path, line: Line, margin: float, k: int = 5,
     all_frames = sorted(set(Hs) | set(frames))
     if all_frames:
         all_frames = list(range(int(all_frames[0]), int(all_frames[-1]) + 1, stride_frames))
+    H = None
     for f in all_frames:
-        H = Hs.get(f)
+        H = Hs.get(f, H)
         g = groups.get(f)
         obs = []
-        t = f
+        t = float(f)
         if g is not None:
             t = float(g["t_sec"].iloc[0])
             for _, r in g.iterrows():

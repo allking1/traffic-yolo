@@ -102,9 +102,13 @@ def test_roi_polygon_follows_camera_shift():
 
 
 def test_make_stabilizer_for_every_setup():
+    """Ảnh tham chiếu có học sinh nên một số ảnh không được commit (repo public): máy không có ảnh thì bỏ qua
+    setup đó, nhưng vẫn kiểm tra mọi setup có ảnh. Không có ảnh nào thì skip cả test."""
     cfg = roimod.load_cfg()
-    for setup in cfg["setups"]:
-        assert roimod.reference_path(setup, cfg).is_file()
+    present = [s for s in cfg["setups"] if roimod.reference_path(s, cfg).is_file()]
+    if not present:
+        pytest.skip("không có ảnh tham chiếu ROI nào trên máy này (configs/roi/ref/)")
+    for setup in present:
         assert len(roimod.make_stabilizer(setup, cfg).kp_ref) > 500
 
 

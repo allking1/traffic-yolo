@@ -131,6 +131,8 @@ class ClassMap:
 
 @lru_cache(maxsize=4)
 def load_model(path: str):
-    """Nạp YOLO một lần cho mỗi đường dẫn (giao diện đổi qua lại model không phải nạp lại)."""
+    """Nạp YOLO một lần cho mỗi đường dẫn (giao diện đổi qua lại model không phải nạp lại).
+    Đường dẫn .pt (PyTorch) hoặc thư mục *_openvino_model (OpenVINO) đều được; task ghi rõ là detect
+    vì model export không phải lúc nào cũng tự đoán được task."""
     from ultralytics import YOLO
-    return YOLO(path)
+    return YOLO(path, task="detect")

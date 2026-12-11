@@ -523,6 +523,19 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 - Kiểm chứng v12 (30 s, exp06): vạch đặt chỗ dòng xe đi đều cho số **ổn định theo m, c** (xe máy RA 27–28) và 1 track quay đầu; vạch đặt chỗ hàng xe đứng chờ ở cổng dao động mạnh và 10 track quay đầu → **vị trí vạch quan trọng hơn tham số**. Đối chiếu `ObjectCounter`: xe máy khớp 28/1, người lệch ~10% (tâm box so với chân, ROI). Giao diện và CLI cùng `run_config.json` ra **trùng từng sự kiện**.
 - Tốc độ CPU: ~3–4 fps xử lý (x0.2–0.4 thời gian thực với stride 2–3).
 
+**Giao diện bản 2 (11/12):** Bảo thấy bản đầu chậm, giật và khó hiểu.
+- **Nguyên nhân chậm:** đo được model PyTorch CPU mất 174 ms/frame (khoảng 4 fps), trong khi video 30 fps với stride 2 cần 15 fps.
+- **Tăng tốc:**
+  - `src/gatecount/devices.py` tự chọn thiết bị theo thứ tự GPU NVIDIA > Apple > **Intel iGPU qua OpenVINO** > CPU;
+  - OpenVINO trên iGPU Arc mất 32 ms/frame so với 137 ms trên CPU, mAP gần như không đổi (0,5202 so với 0,5207 trên test D3 góc cao). Cả pipeline đạt khoảng 11 fps, theo kịp thời gian thực với stride 3;
+  - vẽ trên ảnh đã thu nhỏ; bù rung mỗi 10 frame (giữ 960 px / 5000 điểm vì cấu hình 640 / 3000 chỉ khớp 15/60 frame);
+  - ghi video H.264 qua imageio-ffmpeg để phát lại mượt;
+  - giới hạn số ảnh gửi lên trình duyệt; tùy chọn phát đúng tốc độ video.
+- **Giao diện mới:** 4 bước ở cột trái; thẻ KPI VÀO / RA / RÒNG; dòng trạng thái hiện ms từng công đoạn; tab "❓ Hướng dẫn" đọc từ `docs/demo_guide.md`.
+- **Cho các thành viên:**
+  - `weights/` chuẩn hóa (bản gốc trên Drive `exports/weights/`); video v11–v16 cũng đã chép lên Drive `videos/`;
+  - `docs/team_setup.md`, `scripts/check_setup.py`, `run_demo.bat`, `requirements-intel.txt`.
+
 Kế hoạch gốc (giữ để đối chiếu):
 - Viết `src/gatecount/counting.py`:
   - Điểm neo là **tâm cạnh đáy box**. Đếm khi điểm đó **đổi phía** so với vạch, có phân biệt chiều vào và ra.

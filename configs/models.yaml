@@ -11,6 +11,8 @@
 #   docs/newscene_zeroshot.md, docs/exp02_05_results.md). Ô trống = không chấm (ảnh đó đã nằm trong train/val).
 #
 # weights: đường dẫn tương đối gốc repo, hoặc tên model chuẩn (ultralytics tự tải).
+#   Trọng số của nhóm nằm ở weights/<key>.pt (không commit; tải từ Drive DL-traffic/exports/weights/,
+#   xem weights/README.md và docs/team_setup.md).
 
 test_columns:
   D3: "D3 cổng (v6+v9)"
@@ -24,7 +26,7 @@ models:
   - key: exp06
     name: "exp06 · YOLOv8s · D3 + D7 (700 ảnh)"
     default: true
-    weights: DL-traffic_kaggle_output-exp06-07/DL-traffic/runs/exp06_y8s_960_gatev2_coco/weights/best.pt
+    weights: weights/exp06.pt
     arch: YOLOv8s
     init: COCO pretrained (fine-tune)
     imgsz: 960
@@ -39,7 +41,7 @@ models:
 
   - key: exp07
     name: "exp07 · YOLOv8s · D3 + D7 (480 ảnh, đối chứng)"
-    weights: DL-traffic_kaggle_output-exp06-07/DL-traffic/runs/exp07_y8s_960_gatev2ctrl480_coco/weights/best.pt
+    weights: weights/exp07.pt
     arch: YOLOv8s
     init: COCO pretrained (fine-tune)
     imgsz: 960
@@ -54,7 +56,7 @@ models:
 
   - key: exp02
     name: "exp02 · YOLOv8s · chỉ D3 (480 ảnh)"
-    weights: DL-traffic-kaggle-output-exp02-05/runs/exp02_y8s_960_gatev1_coco/weights/best.pt
+    weights: weights/exp02.pt
     arch: YOLOv8s
     init: COCO pretrained (fine-tune)
     imgsz: 960
@@ -69,7 +71,7 @@ models:
 
   - key: exp03
     name: "exp03 · YOLO26s · chỉ D3 (480 ảnh)"
-    weights: DL-traffic-kaggle-output-exp02-05/runs/exp03_y26s_960_gatev1_coco/weights/best.pt
+    weights: weights/exp03.pt
     arch: YOLO26s
     init: COCO pretrained (fine-tune)
     imgsz: 960
@@ -84,7 +86,7 @@ models:
 
   - key: exp04
     name: "exp04 · YOLOv8s · D3 · train từ đầu"
-    weights: DL-traffic-kaggle-output-exp02-05/runs/exp04_y8s_960_gatev1_scratch/weights/best.pt
+    weights: weights/exp04.pt
     arch: YOLOv8s
     init: khởi tạo ngẫu nhiên (scratch)
     imgsz: 960
@@ -97,7 +99,7 @@ models:
 
   - key: exp05
     name: "exp05 · YOLO26s · D3 · train từ đầu"
-    weights: DL-traffic-kaggle-output-exp02-05/runs/exp05_y26s_960_gatev1_scratch/weights/best.pt
+    weights: weights/exp05.pt
     arch: YOLO26s
     init: khởi tạo ngẫu nhiên (scratch)
     imgsz: 960

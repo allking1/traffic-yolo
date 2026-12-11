@@ -38,3 +38,6 @@ dataset_roboflow*/
 # Output tải về từ Kaggle (runs, weights, ảnh dự đoán). Bản gốc nằm trên Drive.
 DL-traffic-kaggle-output*/
 DL-traffic_kaggle_output*/
+
+# Trong so cua nhom (tai tu Drive, xem weights/README.md); work/ov/ = model OpenVINO tu export
+weights/*.pt

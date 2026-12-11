@@ -150,3 +150,45 @@ def test_stop_flag_ends_early_with_outputs(tiny_video, tmp_path, fake_model):
     job = az.DetectJob(tiny_video, cfg, tmp_path / "o")
     steps = list(job.run(should_stop=lambda: len(job.rows) >= 4))
     assert len(job.rows) == 4 and steps[-1].done and "per_frame" in steps[-1].outputs
+
+
+# ---------------------------------------------------------------- hiển thị, tốc độ, video kết quả
+def test_pace_delay():
+    assert az.pace_delay(2.0, 1.5) == pytest.approx(0.5)     # máy nhanh: chờ cho khớp thời gian thực
+    assert az.pace_delay(1.0, 3.0) == 0.0                     # máy chậm: không chờ
+    assert az.pace_delay(10.0, 0.0, max_sleep=1.0) == 1.0     # không chờ quá lâu một lần
+
+
+def test_steps_carry_timings_and_canvas_size(tiny_video, tmp_path, fake_model):
+    cfg = az.RunConfig(weights="fake.pt", conf=0.5, duration=0.5)
+    job = az.DetectJob(tiny_video, cfg, tmp_path / "o", display_width=32)
+    steps = list(job.run())
+    assert {"model", "vẽ", "đọc"} <= set(steps[0].timings)
+    assert steps[0].vis.shape[:2] == (24, 32)                 # vẽ trên ảnh đã thu nhỏ, giữ tỉ lệ
+    assert np.allclose(job.S[:2, :2], np.diag([0.5, 0.5]))
+
+
+def test_video_sink_writes_playable_mp4(tmp_path):
+    sink = az.VideoSink(tmp_path / "v", 10, (64, 48))
+    for i in range(12):
+        sink.write(np.full((48, 64, 3), i * 10, np.uint8))
+    sink.close()
+    cap = cv2.VideoCapture(str(sink.path))
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    cap.release()
+    assert sink.path.suffix == ".mp4" and n == 12
+
+
+def test_count_job_saves_video_when_asked(tiny_video, tmp_path, fake_model):
+    line = Line((0, 24), (64, 24))
+    cfg = az.RunConfig(weights="fake.pt", conf=0.5, line=line.to_dict(), margin=2, k=3, save_video=True)
+    steps = list(az.CountJob(tiny_video, cfg, tmp_path / "o").run())
+    assert steps[-1].outputs["video"].is_file()
+
+
+def test_draw_line_on_scaled_canvas_stays_inside():
+    img = np.zeros((360, 640, 3), np.uint8)
+    S = np.diag([1 / 3, 1 / 3, 1.0])                          # frame 1920x1080 -> canvas 640x360
+    az.draw_line(img, Line((300, 540), (1620, 540)), 11, S)
+    ys, xs = np.nonzero(img.max(axis=2))
+    assert 90 <= xs.min() and xs.max() <= 560 and img[180, 320].any()   # vạch nằm giữa canvas

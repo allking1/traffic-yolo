@@ -1,4 +1,5 @@
-# Chỉ cho giao diện demo local (app/demo.py). Không cần trên Colab / Kaggle.
+# Cho giao diện demo local (app/demo.py). Không cần trên Colab / Kaggle.
 # Cài thêm sau requirements.txt:  pip install -r requirements-app.txt
 gradio==6.33.0
-pillow               # vẽ chữ có dấu tiếng Việt lên frame
+imageio-ffmpeg>=0.5      # ffmpeg kèm sẵn: ghi video kết quả H.264 để trình duyệt phát được
+pillow                   # vẽ chữ có dấu tiếng Việt lên frame

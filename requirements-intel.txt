@@ -1,0 +1,6 @@
+# TÙY CHỌN, chỉ cho laptop Intel KHÔNG có card NVIDIA (iGPU Arc / Iris Xe, vd. Core Ultra).
+# Chạy model trên iGPU qua OpenVINO: đo trên Core Ultra 5 125H nhanh hơn PyTorch CPU ~4 lần (32 so với 137 ms/frame
+# ở imgsz 960), độ chính xác gần như không đổi. Giao diện tự nhận khi đã cài.
+#   pip install -r requirements-intel.txt
+# Sau khi cài, nên tắt thu thập thống kê của OpenVINO:  opt_in_out --opt_out
+openvino>=2024.0

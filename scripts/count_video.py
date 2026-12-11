@@ -26,6 +26,7 @@ import _bootstrap  # noqa: F401
 
 from gatecount.analyzer import CountJob, DetectJob, RunConfig, preset_roi, read_frame, recount_from_tracks, video_meta
 from gatecount.counting import Line
+from gatecount.devices import resolve_device
 from gatecount.models import ModelSpec, load_registry
 
 
@@ -56,7 +57,9 @@ def parse_args(argv=None):
     ap.add_argument("--stabilize", action="store_true", help="bù rung camera")
     ap.add_argument("--save-video", action="store_true")
     ap.add_argument("--from-tracks", type=Path, help="thư mục output cũ có tracks.csv: đếm lại, không chạy model")
-    ap.add_argument("--device", default=None)
+    ap.add_argument("--device", default="auto", choices=["auto", "cuda", "mps", "openvino", "cpu"],
+                    help="thiết bị: auto = tốt nhất trên máy (GPU NVIDIA > Apple > Intel OpenVINO > CPU)")
+    ap.add_argument("--realtime", action="store_true", help="không chạy nhanh hơn thời gian thực")
     return ap.parse_args(argv)
 
 
@@ -70,7 +73,7 @@ def build_config(a) -> RunConfig:
     if a.model and a.config:
         spec = reg.get(a.model)
         cfg.weights, cfg.model_key = str(spec.path), spec.key
-    for k in ("conf", "imgsz", "iou", "stride", "start", "duration", "ref_frame", "k", "confirm", "margin", "device"):
+    for k in ("conf", "imgsz", "iou", "stride", "start", "duration", "ref_frame", "k", "confirm", "margin"):
         v = getattr(a, k)
         if v is not None:
             setattr(cfg, k, v)
@@ -78,6 +81,9 @@ def build_config(a) -> RunConfig:
         cfg.line = Line((a.line[0], a.line[1]), (a.line[2], a.line[3])).to_dict()
     if a.flip and cfg.line:
         cfg.line = Line.from_dict(cfg.line).flipped().to_dict()
+    dev = resolve_device(a.device)
+    cfg.backend, cfg.device = dev.backend, dev.device
+    cfg.realtime = a.realtime
     cfg.stabilize = cfg.stabilize or a.stabilize
     cfg.save_video = cfg.save_video or a.save_video
     cfg.roi_blackout = cfg.roi_blackout or a.roi_blackout
@@ -127,11 +133,12 @@ def main(argv=None):
         raise SystemExit("[LỖI] Chế độ count cần --line X1 Y1 X2 Y2 (hoặc --config có vạch)")
     job = (CountJob if a.mode == "count" else DetectJob)(a.video, cfg, a.out)
     print(f"Video {a.video.name} {job.meta['w']}x{job.meta['h']} @ {job.meta['fps']:.2f} fps | model {cfg.model_key or cfg.weights}"
-          f" | conf {cfg.conf} imgsz {cfg.imgsz} stride {cfg.stride}")
+          f" | conf {cfg.conf} imgsz {cfg.imgsz} stride {cfg.stride} | thiết bị {resolve_device(a.device).label}")
     step = None
     for step in job.run():
         if not step.done and step.n_done % 50 == 0:
             print(f"  {step.progress * 100:5.1f}%  t={step.t:6.1f}s  {step.fps:.1f} fps xử lý (x{step.speed:.2f} thời gian thực)")
+    print("Thời gian trung bình mỗi frame (ms):", step.timings, f"| {step.fps:.1f} fps xử lý (x{step.speed:.2f} thời gian thực)")
     if a.mode == "count":
         print_table(job.counter.table())
         print(f"Số track quay đầu: {job.counter.n_uturn_tracks()}"

@@ -1,51 +1,176 @@
-# Giao diện demo: detect theo frame và đếm lượt qua vạch
+# Giao diện demo: đếm người & phương tiện bằng YOLO
 
-Code: [`app/demo.py`](../app/demo.py) (giao diện), [`src/gatecount/analyzer.py`](../src/gatecount/analyzer.py) (chạy model trên video), [`src/gatecount/counting.py`](../src/gatecount/counting.py) (lõi đếm), [`configs/models.yaml`](../configs/models.yaml) (danh sách model), [`scripts/count_video.py`](../scripts/count_video.py) (CLI dùng chung code với giao diện).
+Tài liệu gồm hai phần:
+- **Phần A — Hướng dẫn sử dụng.** Phần này cũng hiện trong tab "❓ Hướng dẫn" của giao diện.
+- **Phần B — Chi tiết kỹ thuật.** Logic đếm, 17 tình huống, kết quả kiểm chứng, CLI.
 
-## 1. Cài và chạy
+Cài đặt trên máy mới (cho các bạn trong nhóm): xem [`docs/team_setup.md`](team_setup.md).
 
-```powershell
-C:/Users/TOAN/miniconda3/envs/traffic-yolo/python.exe -m pip install -r requirements-app.txt
+<!-- APP_HELP_START -->
+## Phần A — Hướng dẫn sử dụng
+
+### A1. Mở giao diện
+
+**Windows:** bấm đúp **`run_demo.bat`** trong thư mục repo. Cũng có thể mở Command Prompt và gõ:
+```
+cd /d D:\traffic-yolo
+conda activate traffic-yolo
+python -X utf8 app\demo.py
+```
+(Thay `D:\traffic-yolo` bằng thư mục repo trên máy bạn. `/d` là bắt buộc khi đổi ổ đĩa.)
+
+**macOS / Linux:**
+```
+cd ~/traffic-yolo && conda activate traffic-yolo && python -X utf8 app/demo.py
 ```
 
-```powershell
-C:/Users/TOAN/miniconda3/envs/traffic-yolo/python.exe -X utf8 app/demo.py
-```
+Khi cửa sổ lệnh hiện `Running on local URL: http://127.0.0.1:7860`, mở trình duyệt vào **http://127.0.0.1:7860**.
+- **Giữ cửa sổ lệnh mở** trong lúc dùng; bấm **Ctrl + C** để tắt.
+- Giao diện chỉ chạy trên máy của bạn: không có link chia sẻ, video không rời khỏi máy.
 
-Sau đó mở `http://127.0.0.1:7860`.
-- Giao diện chỉ lắng nghe trên máy (`127.0.0.1`), không tạo link chia sẻ và đã tắt analytics của Gradio. Video có học sinh không rời khỏi máy.
-- Kết quả mỗi lần chạy nằm trong `work/demo/<chế độ>_<video>_<thời điểm>/`. Thư mục `work/` không được commit.
+### A2. Bốn bước sử dụng
 
-**Các bước trên giao diện**
-1. **Chọn model.** Thẻ mô tả cho biết model train trên dữ liệu nào: **D3** = cổng, **D7** = nhà giữ xe, **C8** = tầng hầm. Thẻ cũng ghi số test và conf gợi ý; ô conf tự nhận giá trị gợi ý này. Muốn dùng model ngoài danh sách thì chọn "Tự chọn file .pt…".
-2. **Chọn video.** Chọn từ thư mục `video/`, hoặc tải lên.
-3. **Chọn frame tham chiếu** bằng thanh trượt. Ở chế độ *Vạch đếm*, click **2 điểm** để tạo vạch. Ở chế độ *ROI*, click nhiều điểm (không bắt buộc), hoặc bấm **Nạp ROI có sẵn** nếu video đã đăng ký trong `configs/videos.yaml`. Mũi tên chỉ phía **VÀO**; bấm **Đảo chiều** để đổi.
-4. Chạy một trong hai tab:
-   - **Detect theo frame** cho biết **mật độ**: số box mỗi lớp trong từng frame.
-   - **Đếm qua vạch** cho biết **lưu lượng**: số lượt VÀO / RA theo nhóm.
+1. **Cột trái, mục ① Model:** chọn model. Mở "Thông tin model" để xem model được train trên dữ liệu nào: **D3** = cổng trường, **D7** = nhà giữ xe, **C8** = tầng hầm. Mục này cũng ghi model chưa từng thấy cảnh nào, và điểm test của từng cảnh. Mặc định là **exp06**, model tốt nhất.
+2. **Mục ② Video:** chọn video trong thư mục `video/`, hoặc kéo thả một video vào. Giao diện tự gợi ý stride theo fps của video.
+3. **Mục ③ Thiết bị & tốc độ:** để "Tự động". Máy có GPU sẽ tự dùng GPU. Bấm **"Áp dụng cấu hình gợi ý"** để có thông số chạy mượt cho máy của bạn.
+4. **Bên phải, chọn tab:**
+   - **① Vẽ vạch:** chọn frame bằng thanh trượt, rồi click **2 điểm** trên ảnh để tạo **vạch đếm**. Mũi tên vàng chỉ phía **VÀO**; bấm "⇄ Đảo chiều" nếu muốn đổi. Có thể vẽ thêm **ROI** (vùng quan tâm, nhiều điểm) hoặc bấm "Nạp ROI có sẵn".
+   - **② Mật độ:** bấm **▶ Chạy**. Giao diện đếm số người, xe máy, xe đạp **có trong từng frame**.
+   - **③ Lưu lượng:** bấm **▶ Chạy**. Giao diện đếm số **lượt đi qua vạch** theo chiều VÀO và RA.
    
-   Bấm **Dừng** thì vẫn lưu kết quả tới frame hiện tại.
+   Có thể bấm **⏹ Dừng** bất cứ lúc nào; kết quả tới lúc dừng vẫn được lưu. Khi xong, **video kết quả tự phát lại mượt** ở cuối tab, kèm file CSV để tải về.
 
-**Tốc độ.** Máy chỉ có CPU (Core Ultra 5 125H).
-- exp06 ở imgsz 960 mất khoảng 145 ms mỗi frame.
-- Khi đếm có bật bù rung, tốc độ cả hệ thống khoảng **3 fps xử lý**. Với video 30 fps và stride 2, như vậy bằng khoảng 0,2 lần thời gian thực.
-- Muốn nhanh hơn: tăng stride, hoặc dùng imgsz 640 (nhanh gấp đôi nhưng kém với vật nhỏ).
+### A3. Giải thích từng ô điều khiển
 
-## 2. Hai chức năng đo hai đại lượng khác nhau
-
-| | Detect theo frame | Đếm qua vạch |
+| Ô | Ý nghĩa | Nên đặt |
 |---|---|---|
-| Đại lượng | **Mật độ**: bao nhiêu vật đang có trong khung | **Lưu lượng**: bao nhiêu vật đi qua trong một khoảng thời gian |
-| Tracker | Không cần (`predict`, conf của model) | ByteTrack: một xe xuất hiện ở 50 frame vẫn chỉ tính **1** lượt |
+| **Model** | Bộ trọng số YOLO dùng để nhận diện | exp06 (tốt nhất). B0 = COCO gốc, chưa fine-tune, chỉ để so sánh |
+| **Thiết bị chạy model** | Phần cứng chạy model: GPU NVIDIA, GPU Apple, GPU Intel (OpenVINO) hoặc CPU | "Tự động" chọn thiết bị nhanh nhất có trên máy |
+| **imgsz** | Ảnh được thu về cỡ này (px, cạnh dài) trước khi đưa vào model. Lớn thì thấy rõ vật nhỏ nhưng chậm hơn | 960 (đúng cỡ lúc train). Chỉ có CPU thì dùng 640 (nhanh gấp đôi) |
+| **stride** | Xử lý 1 frame trong mỗi n frame. Video 30 fps với stride 2 thì model xử lý 15 frame mỗi giây video | Sao cho còn 10–15 frame mỗi giây video. Stride lớn quá thì vật nhảy xa giữa hai frame, tracker dễ đổi ID |
+| **Số ảnh hiển thị mỗi giây** | Bao nhiêu ảnh được gửi lên trình duyệt mỗi giây. Chỉ ảnh hưởng **phần xem**, model vẫn xử lý đủ mọi frame | GPU NVIDIA 15 · GPU Intel 10 · CPU 5. Đặt cao quá thì trình duyệt giật |
+| **Phát đúng tốc độ video** | Máy nhanh hơn thời gian thực thì chờ cho khớp, để video trông như phát bình thường, không tua nhanh | Bật khi xem demo. Tắt khi muốn xử lý video dài thật nhanh |
+| **conf** | Ngưỡng tin cậy: box có điểm thấp hơn ngưỡng bị bỏ | Để giá trị gợi ý của model (exp06: 0,467, chọn theo F1 trên tập val) |
+| **Bắt đầu / Độ dài** | Chỉ xử lý một đoạn của video (giây). Độ dài 0 nghĩa là tới hết video | Thử nhanh: 20–30 s |
+| **Tô đen ngoài ROI** | Tô đen phần ngoài ROI trước khi đưa ảnh vào model, giống ảnh lúc train | Bật nếu đã vẽ ROI và cảnh có nhiều vật ngoài lối đi |
+| **Hiện ID / vết / conf** | Vẽ số ID của track, đường đi gần đây, điểm tin cậy lên ảnh | Tắt bớt nếu ảnh rối |
+| **Tạo video phát lại** | Ghi video kết quả (H.264) để xem lại mượt khi xong | Bật |
+| **Frame dùng để vẽ** | Frame làm nền để vẽ vạch và ROI. Khi bật bù rung, đây cũng là mốc để căn camera | Chọn frame nhìn rõ lối đi |
+| **k** (tab ③) | Track phải xuất hiện ít nhất k frame xử lý thì lượt qua vạch mới được tính. Lọc các box chớp nháy | 5 |
+| **c** (tab ③) | Điểm chân phải ở phía bên kia ít nhất c frame liên tiếp thì mới xác nhận là đã qua | 2 |
+| **m** (tab ③) | Nửa bề rộng **dải trễ** (vùng tô vàng quanh vạch), tính bằng px. Đứng trong dải thì chưa tính là đã qua | 0 = tự động (1% chiều cao ảnh, khoảng 11 px ở video 1080p) |
+| **Bù rung camera** (tab ③) | Camera cầm tay hoặc chân máy bị trôi thì vạch được dời theo cảnh, nên vẫn nằm đúng chỗ | Bật với video của nhóm (camera có trôi) |
+
+### A4. Giải thích các số hiển thị
+
+**Tab ③ Lưu lượng**
+
+| Số | Ý nghĩa |
+|---|---|
+| **VÀO** | Số **lượt** đi qua vạch theo chiều mũi tên vàng |
+| **RA** | Số lượt đi qua vạch theo chiều ngược lại |
+| **RÒNG** | **RÒNG = VÀO − RA.** Cho biết số đối tượng ở phía VÀO **tăng thêm** bao nhiêu trong đoạn video. Ví dụ 30 xe vào, 12 xe ra thì RÒNG = +18: có thêm 18 xe ở bên trong. RÒNG âm nghĩa là đi ra nhiều hơn đi vào. Một chiếc xe vào rồi quay đầu ra thì VÀO +1, RA +1, RÒNG không đổi |
+| **Tổng lượt** | VÀO + RA: tổng số lần vạch bị đi qua. Đây là **lưu lượng** |
+| **Người đi bộ / Người trên xe** | Người có điểm chân nằm trong box xe máy hoặc xe đạp phần lớn thời gian thì là **người trên xe** (người lái hoặc người được chở); còn lại là **người đi bộ** |
+| **Xe máy / Xe đạp** | Số lượt của xe, mỗi xe tính một lượt, không phụ thuộc trên xe có mấy người |
+| **Track quay đầu** | Số đối tượng vừa có lượt VÀO vừa có lượt RA. Con số này lớn thường là dấu hiệu **vạch đặt chưa tốt** (đặt ở chỗ người hoặc xe đứng chờ, hoặc chỗ rẽ) |
+| **Nhật ký** | Mỗi lượt qua vạch một dòng: thời điểm (giây trong video), ID track, nhóm, chiều, có quay đầu không |
+| **Biểu đồ** | Số lượt cộng dồn theo thời gian của từng nhóm và từng chiều. Đường dốc nghĩa là dòng người hoặc xe đông |
+
+**Tab ② Mật độ**
+
+| Số | Ý nghĩa |
+|---|---|
+| **Người / Xe máy / Xe đạp (frame hiện tại)** | Số box của mỗi lớp **có mặt trong frame** đang xem, tức mật độ tại thời điểm đó. Một người đứng yên 10 giây được đếm ở **mọi** frame trong 10 giây đó, nên đây không phải lưu lượng |
+| **Trung bình / Trung vị / Max** | Thống kê số box mỗi frame từ đầu đoạn video. Max kèm thời điểm đông nhất |
+
+**Dòng trạng thái**
+
+| Số | Ý nghĩa |
+|---|---|
+| **fps xử lý** | Số frame máy xử lý được mỗi giây |
+| **x… thời gian thực** | 1,0 nghĩa là theo kịp video. 0,3 nghĩa là chậm hơn video khoảng 3 lần; khi đó xem video phát lại sau khi xong |
+| **model / bù rung / vẽ … ms** | Mỗi công đoạn mất bao nhiêu mili giây cho một frame. Số lớn nhất chính là **nguyên nhân chậm** (trên CPU thường là "model") |
+
+### A5. Cơ chế hoạt động
+
+```
+Video ──► lấy 1 frame mỗi `stride` frame ──► YOLO tìm box (người, xe đạp, xe máy)
+     ──► ByteTrack gắn ID cho từng đối tượng qua các frame
+     ──► mỗi đối tượng: điểm neo = tâm cạnh đáy box (điểm chân chạm đất)
+     ──► điểm neo đi hết qua dải trễ quanh vạch, ở phía mới ≥ c frame,
+         và đường đi cắt đúng đoạn vạch  ──►  +1 lượt VÀO hoặc RA
+     ──► lớp của đối tượng = lớp được "bỏ phiếu" nhiều nhất (có trọng số theo độ tin cậy) trên cả quá trình
+```
+
+- **Vì sao dùng điểm chân mà không dùng tâm box?** Vạch được vẽ trên mặt đất. Ở góc quay cao, tâm box của người lệch khá xa khỏi chân.
+- **Vì sao cần dải trễ?** Box rung vài pixel mỗi frame. Nếu vạch chỉ là một đường mảnh, người đứng ngay trên vạch sẽ bị đếm VÀO, RA liên tục. Với dải trễ, phải đi hết qua dải mới tính.
+- **Đếm theo lượt.** Vào rồi quay ra được tính 1 VÀO và 1 RA, RÒNG = 0, đúng với thực tế là đối tượng không ở lại bên trong. Các lượt của một đối tượng luôn xen kẽ VÀO, RA, VÀO… nên không bao giờ bị đếm VÀO hai lần liền.
+- **Chỉ tính đối tượng đã xuất hiện ít nhất k frame**, để loại các box xuất hiện thoáng qua do nhận nhầm.
+- **Bù rung:** tìm phép biến đổi giữa frame hiện tại và frame dùng để vẽ (khớp các điểm đặc trưng trên nền tĩnh), rồi dời vạch theo.
+
+Chi tiết và bảng 17 tình huống ở Phần B, mục B2.
+
+### A6. Vì sao video chậm, và cấu hình nên dùng
+
+Đo trên laptop Core Ultra 5 125H, model exp06, imgsz 960, mỗi frame:
+
+| Công đoạn | Chỉ CPU | GPU Intel (OpenVINO) |
+|---|---|---|
+| Model + tracker | 175–195 ms | khoảng 53 ms |
+| Bù rung | khoảng 10 ms | khoảng 7 ms |
+| Vẽ | khoảng 20 ms | khoảng 18 ms |
+| **Tốc độ** | **khoảng 4 fps** (x0,3 thời gian thực, stride 2) | **khoảng 11 fps** (x0,7, stride 2; theo kịp với stride 3) |
+
+**Nút thắt là model.** Video 30 fps với stride 2 cần xử lý 15 frame mỗi giây mới theo kịp, nên trên CPU video phát chậm khoảng 3–4 lần và trông giật.
+
+| Máy | Thiết bị | imgsz | stride (video 30 fps) | Ảnh hiển thị/giây |
+|---|---|---|---|---|
+| Có card NVIDIA | GPU NVIDIA | 960 | 1 | 15 |
+| Laptop Intel có Arc/Iris (đã cài `openvino`) | GPU Intel | 960 | 3 | 10 |
+| Chỉ có CPU | CPU | 640 | 3 | 5, và xem video phát lại khi xong |
+
+Nút **"Áp dụng cấu hình gợi ý"** tự đặt các giá trị trên. Video 60 fps thì stride gấp đôi.
+
+### A7. Mẹo đặt vạch
+
+- Đặt ở chỗ người và xe **đi đều một hướng**, vạch **cắt ngang** dòng di chuyển.
+- **Tránh** chỗ người hoặc xe đứng chờ (ngay cổng lúc ùn), và chỗ rẽ hoặc vòng quanh bồn cây.
+- Vạch chỉ cần dài vừa chắn hết lối cần đếm. Đi vòng qua đầu mút vạch thì không bị đếm.
+- **Tự kiểm tra:** sau khi chạy, nếu "Track quay đầu" nhiều, hoặc tăng m mà số đếm thay đổi mạnh, thì vạch đang đặt ở chỗ chưa tốt.
+
+### A8. Xử lý sự cố
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| Ô thiết bị chỉ có CPU dù máy có card NVIDIA | Đang dùng PyTorch bản CPU. Cài bản CUDA theo `docs/team_setup.md` mục 4, rồi kiểm tra bằng `python scripts/check_setup.py` |
+| Không có lựa chọn "GPU Intel" | Cài `pip install -r requirements-intel.txt` (gói `openvino`). Lần đầu chạy mất 10–20 s để chuẩn bị model |
+| Model ghi "chưa có trọng số" | Tải file `.pt` từ Drive `DL-traffic/exports/weights/` vào thư mục `weights/` (xem `weights/README.md`) |
+| Không thấy video trong danh sách | Chép video vào thư mục `video/` của repo, hoặc kéo thả video vào ô tải lên |
+| Báo lỗi cổng 7860 đang bận | Đang có một giao diện khác chạy. Đóng cửa sổ lệnh đó (hoặc Ctrl + C) rồi mở lại |
+| Video kết quả không phát | Thiếu `imageio-ffmpeg`, video được ghi bằng mp4v mà trình duyệt không phát được. Chạy `pip install -r requirements-app.txt`. File vẫn tải về xem bằng VLC được |
+| Video chạy chậm, giật | Xem dòng trạng thái: công đoạn nào tốn nhiều ms nhất. Dùng GPU, giảm imgsz, tăng stride, giảm số ảnh hiển thị (mục A6) |
+<!-- APP_HELP_END -->
+
+## Phần B — Chi tiết kỹ thuật
+
+Code: [`app/demo.py`](../app/demo.py) (giao diện), [`src/gatecount/analyzer.py`](../src/gatecount/analyzer.py) (chạy model trên video, vẽ, ghi video), [`src/gatecount/counting.py`](../src/gatecount/counting.py) (lõi đếm), [`src/gatecount/devices.py`](../src/gatecount/devices.py) (chọn thiết bị, OpenVINO), [`configs/models.yaml`](../configs/models.yaml) (danh sách model), [`scripts/count_video.py`](../scripts/count_video.py) (CLI dùng chung code với giao diện).
+
+### B1. Hai chức năng đo hai đại lượng khác nhau
+
+| | Mật độ (detect theo frame) | Lưu lượng (đếm qua vạch) |
+|---|---|---|
+| Đại lượng | Bao nhiêu vật **đang có** trong khung | Bao nhiêu vật **đi qua** trong một khoảng thời gian |
+| Tracker | Không cần (`predict`, conf của model) | ByteTrack: một xe xuất hiện ở 50 frame vẫn chỉ là **1** lượt |
 | File | `per_frame_counts.csv`, `summary.csv` | `events.csv`, `counts.csv`, `summary_per_minute.csv`, `tracks.csv`, `run_config.json` |
 
 Hai số ghép lại cho biết tình trạng giao thông:
 - **đông mà lưu lượng thấp** nghĩa là ùn tắc;
 - **đông mà lưu lượng cao** nghĩa là đông nhưng vẫn thông.
 
-## 3. Logic đếm qua vạch
+### B2. Logic đếm qua vạch
 
-### 3.1 Khái niệm
+#### B2.1 Khái niệm
 
 - **Vạch** là **đoạn thẳng** P1–P2, không phải đường thẳng vô hạn. Vật đi vòng qua đầu mút thì không bị đếm, nên vẽ vạch chỉ chắn một lối là đủ.
 - **Điểm neo** A là **tâm cạnh đáy box**, tức điểm chân chạm đất.
@@ -57,7 +182,7 @@ Hai số ghép lại cho biết tình trạng giao thông:
   - Dải trễ là một "**vạch kép ảo**" rộng 2m: muốn được đếm, vật phải đi hết qua cả dải.
   - Trên giao diện, dải này được tô vàng nhạt quanh vạch.
 
-### 3.2 Máy trạng thái của mỗi track
+#### B2.2 Máy trạng thái của mỗi track
 
 | Trường | Ý nghĩa |
 |---|---|
@@ -88,7 +213,7 @@ Mỗi frame, với từng track đang thấy:
 
 Một track **kết thúc** khi không được thấy quá `track_buffer` frame xử lý (mặc định 60, bằng `track_buffer` của ByteTrack). Lúc đó nhóm của track được chốt lần cuối, và các lượt còn chờ bị hủy.
 
-### 3.3 Qua vạch rồi đi ra lại thì tính thế nào?
+#### B2.3 Qua vạch rồi đi ra lại thì tính thế nào?
 
 **Quy tắc: đếm theo LƯỢT QUA VẠCH, không đếm theo đối tượng.**
 - Một vật đi vào rồi quay ra được tính **1 VÀO + 1 RA**, **RÒNG = 0**.
@@ -99,7 +224,7 @@ Vì sao chọn cách này:
 - Đúng nghĩa lưu lượng: chiếc xe quay đầu thực sự đã chiếm vạch hai lần.
 - **Bất biến kiểm thử được.** Với mỗi track (khi không có lượt bị hủy), RÒNG = (phía cuối − phía khi sinh) / 2. Vì vậy số **ròng** luôn bằng con số của cách "đếm theo đối tượng"; cách đếm lượt chỉ thêm thông tin chứ không làm sai số ròng. Test `test_invariant_net_equals_final_minus_birth_side` kiểm tra điều này trên 200 quỹ đạo ngẫu nhiên.
 
-### 3.4 Bảng 17 tình huống
+#### B2.4 Bảng 17 tình huống
 
 Mỗi dòng là một test trong `tests/test_counting.py`.
 
@@ -123,25 +248,25 @@ Mỗi dòng là một test trong `tests/test_counting.py`.
 | 16 | Lớp đổi giữa chừng (xa bị gọi là xe đạp, gần là xe máy) | Lớp được chốt lúc đếm bằng phiếu có trọng số conf trên lịch sử track; `final_group` ghi lớp chốt cuối đời track | Bỏ phiếu theo track |
 | 17 | Người ngồi trên xe máy qua vạch | +1 xe máy, +1 **người trên xe**; người đi bộ không tăng | Mục 3.5 |
 
-### 3.5 Người lái và người đi bộ
+#### B2.5 Người lái và người đi bộ
 
 Theo quy ước COCO, người lái là một box `person` riêng.
 - Ở mỗi frame, một box person được coi là "**trên xe**" nếu điểm neo của nó nằm trong một box xe máy hoặc xe đạp đã nới thêm 15%.
 - Track có hơn 50% số frame person "trên xe" là **người trên xe**, còn lại là **người đi bộ**.
 - Giới hạn đã biết: người **dắt** xe đạp cũng có thể bị xếp vào nhóm "trên xe".
 
-### 3.6 Bù rung camera
+#### B2.6 Bù rung camera
 
 - Ảnh tham chiếu là **frame dùng để vẽ vạch**. Keypoint ORB được lấy ở **mọi chỗ trừ các box detect được** trên ảnh đó, vì người và xe đang đi không phải nền tĩnh. Nhờ vậy không cần ROI vẽ sẵn, và cách làm dùng được cho mọi video.
-- H (frame → tham chiếu) được tính **mỗi 5 frame xử lý** (`stab_every`). Camera trôi chậm, còn ORB + RANSAC tốn khoảng 150 ms một lần, ngang với cả model.
+- H (frame → tham chiếu) được tính **mỗi 10 frame xử lý** (`stab_every`), dùng lại cho các frame ở giữa. Camera trôi chậm (vài chục px mỗi phút), còn một lần ORB + RANSAC (ảnh rộng 960 px, 5000 điểm) tốn khoảng 140 ms, ngang với cả model. Đã thử giảm xuống 640 px / 3000 điểm: chỉ khớp được 15/60 frame của v12, so với 60/60 ở 960 / 5000, nên giữ 960 / 5000.
 - Khi khớp thất bại, dùng lại H gần nhất. Số lần thất bại hiện trên dòng trạng thái.
 - Điểm neo được đưa về hệ tham chiếu để xét qua vạch và xét nằm trong ROI. Vạch và ROI được chiếu ngược ra frame (qua H⁻¹) để vẽ, nên chúng nhìn như bám theo cổng.
 
-### 3.7 Ngưỡng conf khi tracking
+#### B2.7 Ngưỡng conf khi tracking
 
 `model.track` được gọi với `conf = 0.1`, vì ByteTrack cần cả box conf thấp cho tầng ghép thứ hai: nhờ đó giữ được ID khi vật bị che. conf gợi ý của model (chọn theo F1 trên val) được dùng làm `track_high_thresh` và `new_track_thresh`, ghi vào file `bytetrack_run.yaml` của lần chạy (sinh từ `configs/tracker/bytetrack.yaml`).
 
-## 4. Kiểm chứng trên v12 (cổng góc cao, exp06, 30 s đầu, stride 2)
+### B3. Kiểm chứng trên v12 (cổng góc cao, exp06, 30 s đầu, stride 2)
 
 **Vị trí vạch quan trọng hơn tham số.** Bảng dưới đếm lại cùng một tập track (`--from-tracks`, không chạy lại model) với 3 vị trí vạch.
 
@@ -172,9 +297,9 @@ Theo quy ước COCO, người lái là một box `person` riêng.
 
 Xe máy khớp tuyệt đối. Số người lệch khoảng 10%; nguyên nhân là chọn điểm neo khác nhau (tâm box hay chân) và việc lọc theo ROI.
 
-Phần đánh giá chính thức vẫn là **sai số so với đếm tay** (bước I). Nhóm đếm tay phải theo đúng quy ước ở mục 3.3: đếm lượt; vật quay đầu thì tính cả VÀO lẫn RA.
+Phần đánh giá chính thức vẫn là **sai số so với đếm tay** (bước I). Nhóm đếm tay phải theo đúng quy ước ở mục B2.3: đếm lượt; vật quay đầu thì tính cả VÀO lẫn RA.
 
-## 5. CLI: chạy lại và tinh chỉnh không cần giao diện
+### B4. CLI: chạy lại và tinh chỉnh không cần giao diện
 
 ```powershell
 # chạy lại y hệt một lần chạy trên giao diện

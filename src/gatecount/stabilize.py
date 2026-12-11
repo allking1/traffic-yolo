@@ -42,31 +42,34 @@ class Registration:
     ok: bool
 
 
-def _gray_small(img: np.ndarray) -> tuple[np.ndarray, float]:
+def _gray_small(img: np.ndarray, work_w: int = WORK_W) -> tuple[np.ndarray, float]:
     g = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    s = WORK_W / g.shape[1]
-    return cv2.resize(g, (WORK_W, int(round(g.shape[0] * s))), interpolation=cv2.INTER_AREA), s
+    s = work_w / g.shape[1]
+    return cv2.resize(g, (work_w, int(round(g.shape[0] * s))), interpolation=cv2.INTER_AREA), s
 
 
 class Stabilizer:
     """Giữ keypoint của frame tham chiếu; `register(frame)` trả về H frame -> tham chiếu."""
 
-    def __init__(self, ref_img: np.ndarray, static_mask: np.ndarray | None = None):
+    def __init__(self, ref_img: np.ndarray, static_mask: np.ndarray | None = None, work_w: int = WORK_W,
+                 n_features: int = N_FEATURES):
         """ref_img: ảnh tham chiếu (BGR hoặc xám, độ phân giải bất kỳ).
-        static_mask: uint8 cùng kích thước ref_img, 255 ở vùng nền tĩnh được phép lấy keypoint."""
+        static_mask: uint8 cùng kích thước ref_img, 255 ở vùng nền tĩnh được phép lấy keypoint.
+        work_w / n_features: độ phân giải tính ORB và số keypoint (nhỏ hơn = nhanh hơn, kém chính xác hơn)."""
         self.ref_shape = ref_img.shape[:2]
-        g, self.s_ref = _gray_small(ref_img)
+        self.work_w = work_w
+        g, self.s_ref = _gray_small(ref_img, work_w)
         m = None
         if static_mask is not None:
             m = cv2.resize(static_mask, (g.shape[1], g.shape[0]), interpolation=cv2.INTER_NEAREST)
-        self.orb = cv2.ORB_create(N_FEATURES)
+        self.orb = cv2.ORB_create(n_features)
         self.kp_ref, self.des_ref = self.orb.detectAndCompute(g, m)
         if self.des_ref is None or len(self.kp_ref) < MIN_INLIERS:
             raise ValueError("Ảnh tham chiếu có quá ít keypoint ở vùng nền tĩnh")
         self.matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
 
     def register(self, frame: np.ndarray) -> Registration:
-        g, s = _gray_small(frame)
+        g, s = _gray_small(frame, self.work_w)
         kp, des = self.orb.detectAndCompute(g, None)
         fail = Registration(None, 0, 0, (0.0, 0.0), False)
         if des is None or len(kp) < MIN_INLIERS:
