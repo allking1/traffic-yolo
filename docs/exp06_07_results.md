@@ -11,13 +11,23 @@
 
 **Câu trả lời ngắn: có.** Thêm 220 ảnh lối giữ xe vào train giúp model tổng quát hóa tốt hơn ở cả hai cảnh chưa từng thấy. Mức lợi lớn hay nhỏ tùy cảnh đó lệch xa tới đâu so với dữ liệu train.
 
-| | exp02 → exp06: hiệu AP50-95 person | Hiệu mAP50-95 person + motorbike | Đọc thế nào |
-|---|---|---|---|
-| **v12 cổng góc cao** (lệch gần) | **+0.023** (CI 95% [+0.015, +0.026]) | **+0.010** ([+0.006, +0.013]) | Lợi nhỏ nhưng có thật. Chủ yếu là bớt báo nhầm người trên nền: đếm người theo ảnh từ dư +4.7 còn +0.3 |
-| **v13 + v14 tầng hầm** (lệch xa) | **+0.053** ([+0.033, +0.060]) | **+0.061** ([+0.023, +0.083]) | Lợi rõ. Model bớt nhận vật tĩnh lạ (tàu lá cọ, chậu cây, cột đèn) thành người hoặc xe |
-| **v6 + v9 cổng** (kiểm tra có quên không) | +0.007 ([+0.000, +0.010]) | +0.011 ([+0.005, +0.015]) | Không quên cảnh cổng, còn nhích lên một chút |
+**Số của exp02 và exp06** (`model.val` chính thức; mỗi ô ghi exp02 → exp06, hiệu trong ngoặc):
 
-*Số là `model.val` chính thức. CI là bootstrap theo khối 30 s, so sánh cặp (mục 4).*
+| Tập test | mAP50 (person+motorbike) | mAP50-95 (person+motorbike) | person AP50 | person AP50-95 | motorbike AP50 | motorbike AP50-95 | bicycle AP50-95 | mAP50 / mAP50-95 (3 lớp) |
+|---|---|---|---|---|---|---|---|---|
+| **v12 cổng góc cao** (lệch gần) | 0.912 → 0.917 (+0.005) | 0.654 → 0.664 (**+0.010**) | 0.911 → 0.932 (+0.021) | 0.661 → 0.683 (**+0.023**) | 0.914 → 0.902 (−0.011) | 0.648 → 0.645 (−0.003) | 0.316 → 0.400 (+0.084; 47 xe) | 0.754 / 0.542 → 0.788 / 0.576 |
+| **v13 + v14 tầng hầm** (lệch xa) | 0.891 → 0.923 (+0.032) | 0.707 → 0.769 (**+0.061**) | 0.895 → 0.923 (+0.028) | 0.689 → 0.742 (**+0.053**) | 0.886 → 0.923 (+0.036) | 0.726 → 0.795 (+0.069) | (4 xe, không dùng) | (không dùng: kéo theo bicycle) |
+| **v6 + v9 cổng** (không quên) | 0.876 → 0.881 (+0.005) | 0.590 → 0.600 (+0.011) | 0.901 → 0.906 (+0.004) | 0.608 → 0.614 (+0.006) | 0.850 → 0.856 (+0.005) | 0.571 → 0.587 (+0.015) | 0.452 → 0.475 (+0.023; 59 xe) | 0.782 / 0.544 → 0.806 / 0.559 |
+
+**Hiệu có thật không** (CI 95%, bootstrap theo khối 30 s, so sánh cặp; mục 4):
+
+| | Hiệu AP50-95 person | Hiệu mAP50-95 person + motorbike | Đọc thế nào |
+|---|---|---|---|
+| **v12** | **+0.023** [+0.015, +0.026] | **+0.010** [+0.006, +0.013] | Lợi nhỏ nhưng có thật, nằm ở lớp người. Model bớt báo nhầm người trên nền: đếm người theo ảnh từ dư +4.7 còn +0.3. Xe máy đứng yên |
+| **tầng hầm** | **+0.053** [+0.033, +0.060] | **+0.061** [+0.023, +0.083] | Lợi rõ. Model bớt nhận vật tĩnh lạ (tàu lá cọ, chậu cây, cột đèn) thành người hoặc xe |
+| **cổng** | +0.006 [+0.000, +0.010] | +0.011 [+0.005, +0.015] | Không quên cảnh cổng, còn nhích lên một chút |
+
+*Số trong CI là trên dự đoán chạy ở máy local, thấp hơn `model.val` khoảng 0.005. Hiệu cùng chiều và cùng cỡ với bảng trên. Bảng đủ 4 model và 3 lớp nằm ở mục 3.*
 
 Ba phát hiện phụ, cũng quan trọng không kém:
 
@@ -50,26 +60,68 @@ Ba phát hiện phụ, cũng quan trọng không kém:
 - **Rò rỉ:** v12 và tầng hầm khác ngày và khác địa điểm so với ảnh cổng trong train. So với v11 (cùng buổi sáng 08/12) thì khác địa điểm và góc nhìn, không có ảnh gần trùng. Bảng rò rỉ đầy đủ ở kế hoạch (PLAN.md mục 0.9).
 - **Ngưỡng conf cho phần phân tích lỗi** được chọn theo F1 tối đa trên **val gate_v2** (155 ảnh), áp chung một quy tắc cho mọi model: B0 0.099, exp02 0.383, exp06 0.467, exp07 0.443. Không chọn gì trên test.
 
-## 3. Bảng chính: số chính thức theo cảnh (`model.val`)
+## 3. Bảng chính: số chính thức theo cảnh (`model.val`), đủ từng lớp
 
 **Tự kiểm tra:** exp02 trên `test_gate` ra 0.5437 và B0 ra 0.3331, khớp đúng số Kaggle của gate_v1 (cùng 120 ảnh, cùng nhãn). Cách chấm trên máy local vì vậy tái lập đúng cách chấm trên Kaggle.
 
-| Cảnh | Model | mAP50 | mAP50-95 | **mAP50-95 person + motorbike** | **AP50-95 person** | AP50-95 motorbike | AP50-95 bicycle | P | R |
-|---|---|---|---|---|---|---|---|---|---|
-| gate (120 ảnh) | B0 v8s zero-shot | 0.512 | 0.333 | 0.362 | 0.439 | 0.285 | 0.276 | 0.638 | 0.431 |
-| | exp02 | 0.782 | 0.544 | 0.590 | 0.608 | 0.571 | 0.452 | 0.811 | 0.721 |
-| | **exp06** | **0.806** | **0.559** | **0.600** | **0.614** | **0.587** | 0.475 | 0.881 | 0.696 |
-| | exp07 | 0.780 | 0.531 | 0.580 | 0.597 | 0.563 | 0.434 | 0.848 | 0.686 |
-| gatehigh (100 ảnh) | B0 v8s zero-shot | 0.596 | 0.384 | 0.471 | 0.533 | 0.408 | 0.209 | 0.670 | 0.490 |
-| | exp02 | 0.754 | 0.542 | 0.654 | 0.661 | 0.648 | 0.316 | 0.857 | 0.678 |
-| | **exp06** | **0.788** | **0.576** | **0.664** | **0.683** | 0.645 | 0.400 | 0.855 | 0.715 |
-| | exp07 | 0.762 | 0.537 | 0.647 | 0.672 | 0.622 | 0.317 | 0.809 | 0.715 |
-| basement (100 ảnh) | **B0 v8s zero-shot** | **0.958** | **0.852** | **0.797** | **0.809** | 0.785 | (0.963)\* | 0.930 | 0.856 |
-| | exp02 | 0.594 | 0.472 | 0.707 | 0.689 | 0.726 | (0.001)\* | 0.596 | 0.512 |
-| | exp06 | 0.913 | 0.750 | 0.769 | 0.742 | **0.795** | (0.713)\* | 0.883 | 0.744 |
-| | exp07 | 0.944 | 0.796 | 0.734 | 0.726 | 0.741 | (0.920)\* | 0.940 | 0.889 |
+**Cách đọc bảng:**
+- **AP50** là AP ở ngưỡng IoU 0.5: model *có tìm ra vật không*.
+- **AP50-95** là trung bình AP ở 10 ngưỡng IoU từ 0.5 đến 0.95. Nó vừa cần tìm ra vật, vừa cần *box khít nhãn*.
+  - Hiệu AP50-95 lớn hơn nhiều so với hiệu AP50 nghĩa là phần lợi nằm ở độ khít của box.
+- **mAP** là trung bình của AP các lớp:
+  - "3 lớp": person, bicycle, motorbike;
+  - "person + motorbike": bỏ bicycle, vì bicycle quá ít ở v12 và tầng hầm.
+- **P, R** do ultralytics báo, ở ngưỡng conf cho F1 lớn nhất *trên chính tập này*. Chúng chỉ dùng để tham khảo; phân tích ở ngưỡng conf chọn trên val nằm ở mục 5.
+- **Số in đậm** là tốt nhất trong cột. Các dòng *nghiêng* là hiệu giữa hai model trên cùng ảnh và cùng nhãn. CI của các hiệu chính ở mục 4.
+- Bảng sinh bởi `scripts/metrics_tables.py`. Bản đầy đủ: `G:/My Drive/DL-traffic/exports/tables/gate_v2_test_full.md` và `.json`.
 
-\* Tầng hầm chỉ có **4 xe đạp**. AP bicycle ở đây chỉ phản ánh vài box, nên không dùng. Vì vậy mAP 3 lớp ở tầng hầm cũng không dùng được. Ví dụ, exp02 ra 0.472 chỉ vì đoán nhầm 35 box xe đạp trên nền trong khi chỉ có 4 xe đạp thật. Ở tầng hầm, chỉ đọc cột person và cột person + motorbike.
+#### Cổng góc cao v12 (test_gatehigh, lệch gần; 100 ảnh; person 3 464, bicycle 47, motorbike 1 873)
+
+| Model | mAP50 (3 lớp) | mAP50-95 (3 lớp) | mAP50 (person+motorbike) | mAP50-95 (person+motorbike) | person AP50 | person AP50-95 | bicycle AP50 | bicycle AP50-95 | motorbike AP50 | motorbike AP50-95 | P | R |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| B0 | 0.596 | 0.384 | 0.749 | 0.471 | 0.814 | 0.533 | 0.292 | 0.209 | 0.683 | 0.408 | 0.670 | 0.490 |
+| exp02 | 0.754 | 0.542 | 0.912 | 0.654 | 0.911 | 0.661 | 0.438 | 0.316 | **0.914** | **0.648** | 0.857 | 0.678 |
+| exp06 | **0.788** | **0.576** | **0.917** | **0.664** | **0.932** | **0.683** | **0.528** | **0.400** | 0.902 | 0.645 | 0.855 | 0.715 |
+| exp07 | 0.762 | 0.537 | 0.915 | 0.647 | **0.933** | 0.672 | 0.457 | 0.317 | 0.897 | 0.622 | 0.809 | 0.715 |
+| *exp06 − exp02* | +0.033 | +0.034 | +0.005 | +0.010 | +0.021 | +0.023 | +0.090 | +0.084 | −0.011 | −0.003 | −0.002 | +0.037 |
+| *exp07 − exp02* | +0.008 | −0.005 | +0.002 | −0.007 | +0.021 | +0.012 | +0.019 | +0.001 | −0.017 | −0.026 | −0.047 | +0.037 |
+| *exp06 − exp07* | +0.026 | +0.039 | +0.003 | +0.017 | −0.000 | +0.011 | +0.071 | +0.083 | +0.006 | +0.023 | +0.046 | −0.000 |
+
+#### Tầng hầm v13 + v14 (test_basement, lệch xa; 100 ảnh; person 765, bicycle 4, motorbike 126)
+
+| Model | mAP50 (3 lớp) | mAP50-95 (3 lớp) | mAP50 (person+motorbike) | mAP50-95 (person+motorbike) | person AP50 | person AP50-95 | bicycle AP50 | bicycle AP50-95 | motorbike AP50 | motorbike AP50-95 | P | R |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| B0 | 0.958\* | 0.852\* | **0.936** | **0.797** | **0.959** | **0.809** | 1.000\* | 0.963\* | 0.914 | 0.785 | 0.930 | 0.856 |
+| exp02 | 0.594\* | 0.472\* | 0.891 | 0.707 | 0.895 | 0.689 | 0.001\* | 0.001\* | 0.886 | 0.726 | 0.596 | 0.512 |
+| exp06 | 0.913\* | 0.750\* | 0.923 | 0.769 | 0.923 | 0.742 | 0.894\* | 0.713\* | **0.923** | **0.795** | 0.883 | 0.744 |
+| exp07 | 0.944\* | 0.796\* | 0.916 | 0.734 | 0.913 | 0.726 | 1.000\* | 0.920\* | 0.919 | 0.741 | 0.940 | 0.888 |
+| *exp06 − exp02* | (+0.319) | (+0.278) | +0.032 | +0.061 | +0.028 | +0.053 | (+0.893) | (+0.712) | +0.036 | +0.069 | +0.287 | +0.232 |
+| *exp07 − exp02* | (+0.349) | (+0.324) | +0.025 | +0.026 | +0.017 | +0.037 | (+0.999) | (+0.918) | +0.033 | +0.015 | +0.344 | +0.376 |
+| *exp06 − exp07* | (−0.030) | (−0.046) | +0.007 | +0.035 | +0.011 | +0.016 | (−0.106) | (−0.207) | +0.004 | +0.054 | −0.057 | −0.144 |
+
+\* Tầng hầm chỉ có **4 xe đạp**. AP bicycle ở đây chỉ phản ánh vài box, ví dụ exp02 đoán nhầm 35 box xe đạp trên nền nên AP gần 0. Kéo theo đó, **mAP 3 lớp, P và R ở tầng hầm cũng không dùng được.** Ở tầng hầm, chỉ đọc các cột person, motorbike và person + motorbike.
+
+#### Cổng v6 + v9 (test_gate, kiểm tra không quên; 120 ảnh; person 5 101, bicycle 59, motorbike 1 718)
+
+| Model | mAP50 (3 lớp) | mAP50-95 (3 lớp) | mAP50 (person+motorbike) | mAP50-95 (person+motorbike) | person AP50 | person AP50-95 | bicycle AP50 | bicycle AP50-95 | motorbike AP50 | motorbike AP50-95 | P | R |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| B0 | 0.512 | 0.333 | 0.572 | 0.362 | 0.665 | 0.439 | 0.394 | 0.276 | 0.478 | 0.285 | 0.637 | 0.431 |
+| exp02 | 0.782 | 0.544 | 0.876 | 0.590 | 0.901 | 0.608 | 0.594 | 0.452 | 0.850 | 0.571 | 0.810 | 0.721 |
+| exp06 | **0.806** | **0.559** | **0.881** | **0.600** | **0.906** | **0.614** | **0.656** | **0.475** | **0.856** | **0.587** | 0.881 | 0.696 |
+| exp07 | 0.780 | 0.531 | 0.869 | 0.580 | 0.887 | 0.597 | 0.603 | 0.433 | 0.852 | 0.563 | 0.848 | 0.685 |
+| *exp06 − exp02* | +0.024 | +0.015 | +0.005 | +0.011 | +0.004 | +0.006 | +0.063 | +0.023 | +0.005 | +0.015 | +0.071 | −0.025 |
+| *exp07 − exp02* | −0.001 | −0.012 | −0.007 | −0.010 | −0.015 | −0.011 | +0.009 | −0.019 | +0.001 | −0.008 | +0.037 | −0.036 |
+| *exp06 − exp07* | +0.026 | +0.027 | +0.012 | +0.020 | +0.019 | +0.018 | +0.053 | +0.042 | +0.004 | +0.023 | +0.033 | +0.011 |
+
+**Đọc theo từng lớp (exp06 so với exp02):**
+
+| Lớp | Cổng góc cao v12 | Tầng hầm | Cổng (không quên) | Nhận xét |
+|---|---|---|---|---|
+| **person** | AP50 +0.021, AP50-95 **+0.023** | AP50 +0.028, AP50-95 **+0.053** | AP50 +0.004, AP50-95 +0.006 | Tăng ở cả AP50 (tìm được nhiều hơn, ít báo nhầm hơn) lẫn AP50-95. Ở tầng hầm, AP50-95 tăng gần gấp đôi AP50, tức là box cũng khít hơn |
+| **motorbike** | AP50 −0.011, AP50-95 **−0.003** | AP50 +0.036, AP50-95 +0.069 | AP50 +0.005, AP50-95 +0.015 | Ở v12 **đứng yên**: ảnh lối giữ xe không giúp xe máy nhìn từ góc cao. Ở tầng hầm tăng, nhưng chỉ có 126 xe nên CI rộng ([+0.001, +0.114]) |
+| **bicycle** | AP50 +0.090, AP50-95 **+0.084** | (4 xe, không dùng) | AP50 +0.063, AP50-95 +0.023 | Tăng rõ nhất, khớp với việc 220 ảnh lối giữ xe chứa khoảng 615 xe đạp (gấp 8 lần 73 xe đạp của train cổng). Nhưng v12 chỉ có 47 xe đạp và cổng có 59, nên chỉ đọc là **xu hướng** |
+| **mAP50-95 (3 lớp)** | **+0.034** | (không dùng) | +0.015 | Phần lớn mức tăng mAP 3 lớp đến từ bicycle |
+| **mAP50-95 (person+motorbike)** | +0.010 | **+0.061** | +0.011 | Số chính của câu 2 (mục 4 có CI) |
 
 ![AP theo cảnh](figures/exp06_07/ap_by_scene.png)
 

@@ -6,39 +6,56 @@
   - **exp02** (YOLOv8s fine-tune từ COCO trên 480 ảnh cổng của gate_v1) là model chính.
   - Mốc so sánh: exp03 (YOLO26s fine-tune), B0 v8s và B0 26s (COCO chưa fine-tune).
   - **Chưa model nào từng thấy các video mới.**
-- **Script:** `scripts/eval_newscene.py`. Kết quả nằm ở `G:/My Drive/DL-traffic/exports/analysis_newscene/` (`newscene.json`, `newscene.md`, `confusion/`, `figures/`).
+- **Script:** `scripts/eval_newscene.py` (thêm `--official` cho số `model.val`) và `scripts/metrics_tables.py`. Kết quả nằm ở `G:/My Drive/DL-traffic/exports/analysis_newscene/` (`newscene.json`, `newscene.md`, `confusion/`, `figures/`).
 
 ## 1. Tóm tắt
 
 **Câu trả lời ngắn:** model fine-tune trên cổng trường **giữ được chất lượng khi chỉ đổi góc máy**, nhưng **mất gần hết lợi thế khi đổi bối cảnh**. Lớp bị ảnh hưởng nặng nhất là **xe đạp và xe máy, không phải người**.
 
-| Video | Đổi gì so với cảnh train | exp02: mAP50-95 person + motorbike | So với cổng (0.590) | exp02 hơn B0 COCO bao nhiêu |
-|---|---|---|---|---|
-| cổng v6 + v9 (test) | không đổi | 0.590 [0.573, 0.618] | – | **+0.228** |
-| **cổng góc cao v12** | góc máy, độ cao, điện thoại | **0.650** [0.634, 0.678] | **không rớt** | **+0.180** |
-| **lối giữ xe sáng v11** | bối cảnh, góc nhìn gần thẳng xuống, nhiều xe đạp | **0.472** [0.435, 0.505] | **−0.12** | −0.026 (hòa, CI [−0.063, +0.001]) |
-| **lối giữ xe chạng vạng v15** | như trên, thiếu sáng | **0.529** [0.513, 0.551] | **−0.06** | +0.073 |
-| **lối giữ xe tối, đông v16** | như trên, tối và đông | **0.487** [0.466, 0.505] | **−0.10** | +0.040 |
-| tầng hầm v13 + v14 | bối cảnh khác hẳn, camera ngang, thưa | 0.711 [0.666, 0.751] | (cảnh dễ hơn) | **−0.087** (B0 tốt hơn) |
+**exp02 trên từng video** (`model.val` chính thức; hiệu so với cảnh cổng ghi trong ngoặc):
 
-*CI 95% là bootstrap theo khối 30 giây. "So với cổng" là so trên hai tập ảnh khác nhau, nên chỉ để tham khảo mức rớt, không phải phép so sánh theo cặp.*
+| Video | Đổi gì so với cảnh train | mAP50 (person+motorbike) | mAP50-95 (person+motorbike) | person AP50 / AP50-95 | motorbike AP50 / AP50-95 | bicycle AP50 / AP50-95 | mAP50 / mAP50-95 (3 lớp) |
+|---|---|---|---|---|---|---|---|
+| cổng v6 + v9 (test) | không đổi (mốc) | 0.876 | 0.590 | 0.901 / 0.608 | 0.850 / 0.571 | 0.594 / 0.452 | 0.782 / 0.544 |
+| **cổng góc cao v12** | góc máy, độ cao, điện thoại | 0.912 (+0.036) | **0.654 (+0.064)** | 0.911 / 0.661 | 0.914 / 0.648 | 0.438 / 0.316 | 0.754 / 0.542 |
+| **lối giữ xe sáng v11** | bối cảnh, nhìn gần thẳng xuống, nhiều xe đạp | 0.693 (−0.183) | **0.471 (−0.119)** | 0.905 / 0.657 | **0.481 / 0.284** | **0.360 / 0.216** | 0.582 / 0.386 |
+| **lối giữ xe chạng vạng v15** | như trên, thiếu sáng | 0.788 (−0.088) | **0.537 (−0.053)** | 0.921 / 0.684 | **0.654 / 0.390** | **0.105 / 0.085** | 0.560 / 0.387 |
+| **lối giữ xe tối, đông v16** | như trên, tối và đông | 0.746 (−0.130) | **0.500 (−0.090)** | 0.894 / 0.630 | **0.599 / 0.370** | **0.144 / 0.107** | 0.546 / 0.369 |
+| tầng hầm v13 + v14 | bối cảnh khác hẳn, camera ngang, thưa | 0.891 | 0.707 | 0.895 / 0.689 | 0.886 / 0.726 | (4 xe) | (không dùng) |
+
+**exp02 so với B0 COCO (cùng YOLOv8s, chỉ khác có fine-tune hay không):**
+
+| Video | Hiệu mAP50-95 (person+motorbike) [CI 95%] | Hiệu person AP50 / AP50-95 | Hiệu motorbike AP50 / AP50-95 | Hiệu bicycle AP50 / AP50-95 |
+|---|---|---|---|---|
+| cổng | **+0.228** [+0.212, +0.241] | +0.236 / +0.169 | +0.373 / +0.287 | +0.200 / +0.176 |
+| cổng góc cao v12 | **+0.184** [+0.152, +0.200] | +0.097 / +0.127 | +0.230 / +0.240 | +0.146 / +0.107 |
+| lối giữ xe sáng v11 | **−0.035** [−0.063, +0.001] | −0.010 / **−0.069** | −0.060 / −0.002 | **−0.128 / −0.075** |
+| lối giữ xe chạng vạng v15 | **+0.078** [+0.051, +0.089] | +0.088 / +0.035 | +0.162 / +0.121 | **−0.346 / −0.265** |
+| lối giữ xe tối v16 | **+0.049** [+0.017, +0.061] | +0.076 / +0.015 | +0.057 / +0.083 | **−0.289 / −0.212** |
+| tầng hầm | **−0.090** [−0.116, −0.062] | **−0.064 / −0.120** | −0.027 / −0.060 | (4 xe) |
+
+*Hiệu tính trên số `model.val` chính thức. CI là bootstrap theo khối 30 giây, so sánh cặp trên dự đoán chạy ở máy local; số local thấp hơn chính thức khoảng 0.005, nên đầu mút CI có thể lệch chừng đó so với hiệu chính thức. "Hiệu so với cảnh cổng" ở bảng trên là so giữa hai tập ảnh khác nhau, nên chỉ cho biết mức rớt, không phải phép so sánh theo cặp.*
 
 **Bốn điểm chính:**
 
 1. **Đổi góc máy, cùng bối cảnh (v12): không rớt.**
-   - Điểm còn cao hơn test cổng (0.650 so với 0.590), vì v12 quay ban ngày, đủ sáng. Test cổng có v9 chạng vạng, đông, kéo điểm xuống.
-   - So với v6 (trưa, cùng điều kiện sáng): mAP50-95 3 lớp 0.533 so với 0.590. Chênh chủ yếu do xe đạp (AP 0.30 ở v12, chỉ 47 xe đạp).
-   - Lợi thế của fine-tune so với COCO vẫn còn gần như nguyên vẹn (+0.18 so với +0.23).
-2. **Đổi bối cảnh (lối giữ xe): rớt 0.06–0.12.** Lợi thế so với COCO **co lại từ +0.23 xuống còn −0.03 đến +0.07**.
-   - Ở v11 (sáng), exp02 chỉ hòa B0. Riêng lớp người, exp02 thua B0: AP person 0.659 so với 0.723, CI của hiệu [−0.112, −0.040].
+   - mAP50-95 person + motorbike còn cao hơn test cổng (0.654 so với 0.590), vì v12 quay ban ngày, đủ sáng. Test cổng có v9 chạng vạng, đông, kéo điểm xuống.
+   - So với v6 (trưa, cùng điều kiện sáng): mAP50-95 3 lớp là 0.542 so với 0.590. Chênh lệch chủ yếu do xe đạp: AP 0.32 ở v12, mà v12 chỉ có 47 xe đạp.
+   - Lợi thế của fine-tune so với COCO vẫn còn gần như nguyên: +0.18 so với +0.23.
+2. **Đổi bối cảnh (lối giữ xe): mAP50-95 person + motorbike rớt 0.05–0.12; mAP50 rớt 0.09–0.18.**
+   - Lợi thế so với COCO co lại từ +0.23 xuống còn **−0.04 đến +0.08**.
+   - Ở v11 (sáng), exp02 **thua** B0. Riêng lớp người: AP50 gần bằng nhau (0.905 so với 0.915), nhưng AP50-95 thua 0.069. Tức là exp02 *vẫn tìm ra người*, chỉ có **box kém khít** so với nhãn ở góc nhìn gần thẳng xuống.
 3. **Lớp nào hỏng?**
-   - **Người gần như không rớt:** AP50-95 0.62–0.68 trên lối giữ xe, so với 0.61 ở cổng.
-   - **Xe máy rớt mạnh:** từ 0.57 xuống 0.29–0.38.
-   - **Xe đạp gần như mất hẳn:** từ 0.43 xuống 0.10–0.19. Ở cả 3 video lối giữ xe, B0 COCO nhận xe đạp tốt hơn exp02 khoảng 0.07–0.25 (CI nằm hẳn dưới 0). Fine-tune trên cổng đã làm model **quên** cách nhận xe đạp mà COCO vốn biết.
+   - **Người:** AP50 không rớt (0.89–0.92, so với 0.90 ở cổng); AP50-95 0.63–0.68, còn nhích lên vì người ở lối giữ xe to hơn.
+   - **Xe máy rớt mạnh:** AP50 từ 0.85 xuống 0.48–0.65, AP50-95 từ 0.57 xuống 0.28–0.39.
+   - **Xe đạp gần như mất hẳn:** AP50 từ 0.59 xuống 0.11–0.36, AP50-95 từ 0.45 xuống 0.09–0.22.
+     - Ở cả ba video lối giữ xe, B0 COCO nhận xe đạp tốt hơn exp02: AP50 hơn 0.13–0.35, AP50-95 hơn 0.08–0.27.
+     - Fine-tune trên cổng đã làm model **quên** cách nhận xe đạp mà COCO vốn biết.
+   - Vì thế mAP **3 lớp** của exp02 trên lối giữ xe (0.37–0.39) **thấp hơn cả B0** (0.41–0.43).
 4. **Bỏ sót hay nhầm lớp?** Cả hai, tùy lớp:
    - **xe đạp:** nhầm thành xe máy (v11) hoặc bỏ sót (v15, v16);
    - **xe máy:** bỏ sót xe đi thẳng về phía camera trong đám đông, và báo nhầm trên nền;
-   - **người:** recall vẫn cao (0.88–0.93), nhưng **FP tăng mạnh**. Ở ngưỡng conf dùng thật, exp02 **đếm dư 27–33% số người** trên lối giữ xe.
+   - **người:** recall vẫn cao (0.88–0.93), nhưng **FP tăng mạnh**. Ở ngưỡng conf dùng thật, exp02 **đếm dư 27–33% số người** trên lối giữ xe (mục 4).
 
 Ánh sáng **không** phải nguyên nhân chính: v11 sáng nhất (độ sáng trung bình 155, so với 92 ở cổng) nhưng lại rớt nhiều nhất. Nguyên nhân là **góc nhìn và thành phần vật thể**: nhiều xe đạp nhìn ngang, xe dắt bộ, đám đông sát camera.
 
@@ -47,10 +64,10 @@
 | Nhóm | Video | Ảnh | Vật/ảnh | Chiều cao box trung vị person / motorbike (px @960) | Độ sáng TB | Instance person / bicycle / motorbike |
 |---|---|---|---|---|---|---|
 | gate | v6 + v9 | 120 | 57.3 | 53 / 43 | 91.6 | 5 101 / 59 / 1 718 |
+| gatehigh | v12 | 100 | 53.8 | 46 / 36.5 | 136.2 | 3 464 / 47 / 1 873 |
 | lane_day | v11 | 90 | 50.5 | 81 / 55 | 155.2 | 2 952 / **464** / 1 127 |
 | lane_dusk | v15 | 130 | 54.8 | 72.5 / 58 | 107.7 | 5 544 / 151 / 1 423 |
 | lane_night | v16 | 70 | 55.8 | 71.5 / 61.7 | 94.2 | 3 006 / 114 / 788 |
-| gatehigh | v12 | 100 | 53.8 | 46 / 36.5 | 136.2 | 3 464 / 47 / 1 873 |
 | basement | v13 + v14 | 100 | 8.9 | 105.5 / 82.8 | 128.2 | 765 / **4** / 126 |
 
 - **Nhãn:** gate_v2, nhóm duyệt 100%.
@@ -59,64 +76,109 @@
 - **Cách chọn frame ảnh hưởng tới số:**
   - v11 và v15 được chọn **ưu tiên cảnh đông** (`--dense-frac 0.7`), nên số trên hai video này nghiêng về cảnh đông.
   - v16, v12 và tầng hầm thì rải đều theo thời gian.
-- **Ngưỡng conf** là ngưỡng của chính từng model, chọn theo F1 trên **val gate_v1**, tức là model đúng như đang dùng: exp02 0.257, exp03 0.373, B0 v8s 0.065, B0 26s 0.070.
-  - Confusion matrix của model fine-tune vẽ ở conf 0.30, như ở `docs/exp02_05_results.md` mục 10.
-- **Số liệu là dự đoán chạy lại trên máy local** (CPU, letterbox từng ảnh).
-  - Số này thấp hơn `model.val` khoảng 0.004–0.010. Ví dụ, exp02 trên cổng ra 0.535 ở máy, còn chính thức là 0.544.
-  - Mọi so sánh đều chạy cùng một cách cho mọi model, nên phép so sánh vẫn công bằng.
+- **Hai loại số:**
+  - **AP, mAP (bảng mục 1 và mục 3)** là `model.val` chính thức (`eval_newscene.py --official`), cùng cách tính với Kaggle. Tự kiểm tra: exp02, exp03, B0 v8s và B0 26s trên cổng ra 0.544, 0.524, 0.333 và 0.345, khớp đúng số Kaggle.
+  - **CI, P/R ở ngưỡng conf, sai số đếm, recall theo cỡ vật (mục 1, 4)** tính trên dự đoán chạy lại ở máy local (CPU, letterbox từng ảnh). Số này thấp hơn `model.val` khoảng 0.005–0.010. Mọi model đều chạy cùng một cách, nên so sánh vẫn công bằng.
+- **Ngưỡng conf** dùng ngưỡng của chính từng model, chọn theo F1 trên **val gate_v1**, tức là model đúng như đang dùng: exp02 0.257, exp03 0.373, B0 v8s 0.065, B0 26s 0.070. Confusion matrix của model fine-tune vẽ ở conf 0.30.
 - **Bootstrap theo khối 30 giây**, so sánh theo cặp trong từng nhóm (như `docs/exp06_07_results.md` mục 4).
 
-## 3. Bảng đầy đủ (AP50-95, dự đoán local)
+## 3. Bảng đầy đủ: 4 model × 6 nhóm video (`model.val` chính thức)
 
-| Nhóm | Model | person + motorbike | person | motorbike | bicycle | R person | R motorbike | Lệch đếm person/ảnh | Lệch đếm motorbike/ảnh |
-|---|---|---|---|---|---|---|---|---|---|
-| gate | B0 v8s | 0.360 | 0.440 | 0.281 | 0.251 | 0.587 | 0.463 | −7.28 | −0.82 |
-| | B0 26s | 0.363 | 0.400 | 0.327 | 0.282 | 0.457 | 0.576 | −16.97 | +2.88 |
-| | **exp02** | **0.590** | **0.610** | 0.570 | **0.425** | 0.877 | 0.805 | +3.92 | +0.71 |
-| | exp03 | 0.585 | 0.599 | 0.571 | 0.343 | 0.822 | 0.775 | −2.14 | −0.46 |
-| lane_day | B0 v8s | 0.495 | 0.723 | 0.267 | 0.252 | 0.907 | 0.562 | +8.08 | +3.02 |
-| | B0 26s | **0.532** | **0.736** | **0.328** | **0.338** | 0.863 | 0.604 | +3.19 | +1.38 |
-| | **exp02** | 0.472 | 0.659 | 0.285 | 0.186 | 0.910 | 0.499 | **+9.44** | −0.74 |
-| | exp03 | 0.498 | 0.706 | 0.289 | 0.140 | 0.911 | 0.408 | +2.46 | −4.31 |
-| lane_dusk | B0 v8s | 0.455 | 0.651 | 0.258 | 0.352 | 0.786 | 0.538 | +3.12 | +1.88 |
-| | B0 26s | 0.504 | 0.678 | 0.330 | **0.419** | 0.741 | 0.580 | −4.62 | +1.04 |
-| | **exp02** | **0.529** | **0.682** | **0.376** | 0.095 | 0.930 | 0.711 | **+14.12** | +3.80 |
-| | exp03 | 0.509 | 0.675 | 0.343 | 0.061 | 0.877 | 0.564 | +1.86 | −0.62 |
-| lane_night | B0 v8s | 0.446 | 0.617 | 0.276 | 0.325 | 0.779 | 0.542 | +4.63 | +0.70 |
-| | B0 26s | 0.476 | **0.632** | 0.320 | **0.329** | 0.676 | 0.585 | −7.83 | +0.71 |
-| | **exp02** | **0.487** | 0.621 | **0.352** | 0.104 | 0.879 | 0.621 | **+11.56** | +3.30 |
-| | exp03 | 0.476 | 0.627 | 0.324 | 0.069 | 0.844 | 0.473 | +1.37 | −2.63 |
-| gatehigh | B0 v8s | 0.468 | 0.533 | 0.403 | 0.201 | 0.801 | 0.707 | +9.09 | +9.54 |
-| | B0 26s | 0.502 | 0.529 | 0.475 | 0.242 | 0.695 | 0.749 | −0.20 | +7.00 |
-| | **exp02** | 0.650 | 0.660 | **0.640** | 0.298 | 0.914 | 0.880 | +9.12 | +1.38 |
-| | exp03 | **0.657** | **0.679** | 0.635 | **0.363** | 0.889 | 0.828 | +0.45 | −0.70 |
-| basement | B0 v8s | 0.799 | 0.815 | **0.784** | (4 xe) | 0.962 | 0.913 | +2.39 | +0.26 |
-| | B0 26s | **0.814** | **0.849** | 0.779 | (4 xe) | 0.978 | 0.905 | +1.89 | +0.23 |
-| | **exp02** | 0.711 | 0.693 | 0.729 | (4 xe) | 0.918 | 0.929 | +4.60 | +2.27 |
-| | exp03 | 0.727 | 0.723 | 0.730 | (4 xe) | 0.897 | 0.889 | +1.20 | +0.20 |
+**Cách đọc bảng:**
+- **AP50** (IoU ≥ 0.5) cho biết model *có tìm ra vật không*.
+- **AP50-95** đòi hỏi thêm *box khít nhãn*.
+- **mAP** là trung bình AP của các lớp. Cột "person + motorbike" bỏ bicycle.
+- **P, R** do ultralytics báo, ở ngưỡng conf cho F1 lớn nhất trên chính nhóm đó; chỉ để tham khảo.
+- **Số in đậm** là tốt nhất trong cột. Các dòng *nghiêng* là hiệu giữa hai model trên cùng ảnh và cùng nhãn.
+- Bảng sinh bởi `scripts/metrics_tables.py`. Bản đầy đủ: `G:/My Drive/DL-traffic/exports/tables/newscene_full.md` và `.json`.
+
+#### Cổng v6 + v9 (mốc trong domain; 120 ảnh; person 5 101, bicycle 59, motorbike 1 718)
+
+| Model | mAP50 (3 lớp) | mAP50-95 (3 lớp) | mAP50 (person+motorbike) | mAP50-95 (person+motorbike) | person AP50 | person AP50-95 | bicycle AP50 | bicycle AP50-95 | motorbike AP50 | motorbike AP50-95 | P | R |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| B0 v8s | 0.512 | 0.333 | 0.572 | 0.362 | 0.665 | 0.439 | 0.394 | 0.276 | 0.478 | 0.285 | 0.637 | 0.431 |
+| B0 26s | 0.525 | 0.345 | 0.582 | 0.372 | 0.599 | 0.409 | 0.410 | 0.292 | 0.565 | 0.336 | 0.603 | 0.480 |
+| exp02 | **0.782** | **0.544** | **0.876** | **0.590** | **0.901** | **0.608** | **0.594** | **0.452** | **0.850** | **0.571** | 0.810 | 0.721 |
+| exp03 | 0.769 | 0.524 | 0.875 | 0.586 | 0.900 | 0.603 | 0.559 | 0.400 | 0.849 | 0.569 | 0.847 | 0.674 |
+| *exp02 − B0 v8s* | +0.269 | +0.211 | +0.304 | +0.228 | +0.236 | +0.169 | +0.200 | +0.176 | +0.373 | +0.287 | +0.173 | +0.291 |
+| *exp03 − B0 26s* | +0.245 | +0.179 | +0.293 | +0.214 | +0.301 | +0.194 | +0.149 | +0.109 | +0.284 | +0.234 | +0.244 | +0.194 |
+| *exp03 − exp02* | −0.013 | −0.020 | −0.001 | −0.004 | −0.002 | −0.005 | −0.035 | −0.052 | −0.001 | −0.002 | +0.036 | −0.047 |
+
+#### Cổng góc cao v12 (100 ảnh; person 3 464, bicycle 47, motorbike 1 873)
+
+| Model | mAP50 (3 lớp) | mAP50-95 (3 lớp) | mAP50 (person+motorbike) | mAP50-95 (person+motorbike) | person AP50 | person AP50-95 | bicycle AP50 | bicycle AP50-95 | motorbike AP50 | motorbike AP50-95 | P | R |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| B0 v8s | 0.596 | 0.384 | 0.749 | 0.471 | 0.814 | 0.533 | 0.292 | 0.209 | 0.683 | 0.408 | 0.670 | 0.490 |
+| B0 26s | 0.603 | 0.416 | 0.751 | 0.505 | 0.760 | 0.532 | 0.306 | 0.237 | 0.743 | 0.478 | 0.691 | 0.491 |
+| exp02 | 0.754 | 0.542 | 0.912 | 0.654 | 0.911 | 0.661 | 0.438 | 0.316 | **0.914** | **0.648** | 0.857 | 0.678 |
+| exp03 | **0.768** | **0.557** | **0.923** | **0.659** | **0.936** | **0.682** | **0.459** | **0.354** | 0.910 | 0.636 | 0.878 | 0.687 |
+| *exp02 − B0 v8s* | +0.158 | +0.158 | +0.164 | +0.184 | +0.097 | +0.127 | +0.146 | +0.107 | +0.230 | +0.240 | +0.186 | +0.188 |
+| *exp03 − B0 26s* | +0.165 | +0.142 | +0.172 | +0.154 | +0.177 | +0.150 | +0.152 | +0.117 | +0.167 | +0.158 | +0.187 | +0.196 |
+| *exp03 − exp02* | +0.014 | +0.016 | +0.011 | +0.005 | +0.025 | +0.021 | +0.021 | +0.038 | −0.004 | −0.012 | +0.021 | +0.009 |
+
+#### Lối giữ xe sáng v11 (90 ảnh; person 2 952, bicycle 464, motorbike 1 127)
+
+| Model | mAP50 (3 lớp) | mAP50-95 (3 lớp) | mAP50 (person+motorbike) | mAP50-95 (person+motorbike) | person AP50 | person AP50-95 | bicycle AP50 | bicycle AP50-95 | motorbike AP50 | motorbike AP50-95 | P | R |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| B0 v8s | 0.648 | 0.434 | 0.728 | 0.506 | 0.915 | 0.725 | 0.488 | 0.290 | 0.541 | 0.286 | 0.681 | 0.592 |
+| B0 26s | **0.678** | **0.463** | **0.748** | **0.534** | 0.904 | **0.735** | **0.539** | **0.321** | **0.591** | **0.333** | 0.679 | 0.622 |
+| exp02 | 0.582 | 0.386 | 0.693 | 0.471 | 0.905 | 0.657 | 0.360 | 0.216 | 0.481 | 0.284 | 0.707 | 0.525 |
+| exp03 | 0.589 | 0.400 | 0.715 | 0.500 | **0.942** | 0.708 | 0.336 | 0.202 | 0.487 | 0.291 | 0.734 | 0.533 |
+| *exp02 − B0 v8s* | −0.066 | −0.048 | −0.035 | −0.035 | −0.010 | −0.069 | −0.128 | −0.075 | −0.060 | −0.002 | +0.026 | −0.068 |
+| *exp03 − B0 26s* | −0.090 | −0.063 | −0.033 | −0.034 | +0.038 | −0.028 | −0.203 | −0.119 | −0.104 | −0.041 | +0.055 | −0.089 |
+| *exp03 − exp02* | +0.007 | +0.015 | +0.022 | +0.029 | +0.038 | +0.051 | −0.024 | −0.014 | +0.007 | +0.007 | +0.027 | +0.009 |
+
+#### Lối giữ xe chạng vạng v15 (130 ảnh; person 5 544, bicycle 151, motorbike 1 423)
+
+| Model | mAP50 (3 lớp) | mAP50-95 (3 lớp) | mAP50 (person+motorbike) | mAP50-95 (person+motorbike) | person AP50 | person AP50-95 | bicycle AP50 | bicycle AP50-95 | motorbike AP50 | motorbike AP50-95 | P | R |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| B0 v8s | 0.593 | 0.422 | 0.663 | 0.459 | 0.834 | 0.649 | 0.451 | 0.350 | 0.492 | 0.269 | 0.634 | 0.523 |
+| B0 26s | **0.667** | **0.473** | 0.712 | 0.506 | 0.850 | 0.678 | **0.576** | **0.408** | 0.574 | 0.334 | 0.742 | 0.546 |
+| exp02 | 0.560 | 0.387 | **0.788** | **0.537** | **0.921** | **0.684** | 0.105 | 0.085 | **0.654** | **0.390** | 0.714 | 0.531 |
+| exp03 | 0.528 | 0.359 | 0.745 | 0.506 | 0.915 | 0.670 | 0.095 | 0.064 | 0.575 | 0.342 | 0.556 | 0.543 |
+| *exp02 − B0 v8s* | −0.032 | −0.036 | +0.125 | +0.078 | +0.088 | +0.035 | −0.346 | −0.265 | +0.162 | +0.121 | +0.079 | +0.008 |
+| *exp03 − B0 26s* | −0.139 | −0.115 | +0.033 | +0.000 | +0.065 | −0.008 | −0.481 | −0.344 | +0.000 | +0.009 | −0.186 | −0.002 |
+| *exp03 − exp02* | −0.032 | −0.028 | −0.043 | −0.031 | −0.007 | −0.014 | −0.010 | −0.022 | −0.080 | −0.048 | −0.157 | +0.013 |
+
+#### Lối giữ xe tối, đông v16 (70 ảnh; person 3 006, bicycle 114, motorbike 788)
+
+| Model | mAP50 (3 lớp) | mAP50-95 (3 lớp) | mAP50 (person+motorbike) | mAP50-95 (person+motorbike) | person AP50 | person AP50-95 | bicycle AP50 | bicycle AP50-95 | motorbike AP50 | motorbike AP50-95 | P | R |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| B0 v8s | 0.598 | 0.407 | 0.680 | 0.451 | 0.819 | 0.615 | 0.433 | 0.319 | 0.541 | 0.288 | 0.625 | 0.528 |
+| B0 26s | **0.633** | **0.443** | 0.707 | 0.490 | 0.826 | **0.642** | **0.486** | **0.347** | 0.588 | 0.339 | 0.648 | 0.554 |
+| exp02 | 0.546 | 0.369 | **0.746** | **0.500** | **0.894** | 0.630 | 0.144 | 0.107 | **0.599** | **0.370** | 0.749 | 0.506 |
+| exp03 | 0.530 | 0.343 | 0.720 | 0.468 | 0.892 | 0.623 | 0.151 | 0.091 | 0.548 | 0.313 | 0.695 | 0.468 |
+| *exp02 − B0 v8s* | −0.052 | −0.038 | +0.066 | +0.049 | +0.076 | +0.015 | −0.289 | −0.212 | +0.057 | +0.083 | +0.124 | −0.022 |
+| *exp03 − B0 26s* | −0.103 | −0.100 | +0.013 | −0.022 | +0.066 | −0.019 | −0.335 | −0.256 | −0.040 | −0.026 | +0.047 | −0.086 |
+| *exp03 − exp02* | −0.015 | −0.027 | −0.027 | −0.032 | −0.003 | −0.007 | +0.007 | −0.015 | −0.051 | −0.057 | −0.054 | −0.038 |
+
+#### Tầng hầm v13 + v14 (100 ảnh; person 765, bicycle 4, motorbike 126)
+
+| Model | mAP50 (3 lớp) | mAP50-95 (3 lớp) | mAP50 (person+motorbike) | mAP50-95 (person+motorbike) | person AP50 | person AP50-95 | bicycle AP50 | bicycle AP50-95 | motorbike AP50 | motorbike AP50-95 | P | R |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| B0 v8s | 0.958\* | 0.852\* | 0.936 | 0.797 | 0.959 | 0.809 | 1.000\* | 0.963\* | **0.914** | 0.785 | 0.930 | 0.856 |
+| B0 26s | 0.963\* | 0.858\* | **0.945** | **0.821** | **0.976** | **0.848** | 1.000\* | 0.934\* | **0.913** | **0.793** | 0.930 | 0.908 |
+| exp02 | 0.594\* | 0.472\* | 0.891 | 0.707 | 0.895 | 0.689 | 0.001\* | 0.001\* | 0.886 | 0.726 | 0.596 | 0.512 |
+| exp03 | 0.625\* | 0.490\* | 0.918 | 0.725 | 0.923 | 0.724 | 0.038\* | 0.021\* | 0.913 | 0.726 | 0.607 | 0.562 |
+| *exp02 − B0 v8s* | (−0.363) | (−0.380) | −0.046 | −0.090 | −0.064 | −0.120 | (−0.999) | (−0.962) | −0.027 | −0.060 | (−0.335) | (−0.344) |
+| *exp03 − B0 26s* | (−0.338) | (−0.368) | −0.027 | −0.096 | −0.053 | −0.124 | (−0.962) | (−0.913) | −0.000 | −0.068 | (−0.324) | (−0.346) |
+| *exp03 − exp02* | (+0.030) | (+0.018) | +0.027 | +0.017 | +0.028 | +0.035 | (+0.037) | (+0.020) | +0.027 | +0.000 | (+0.011) | (+0.050) |
+
+\* Tầng hầm chỉ có **4 xe đạp**: AP bicycle, và kéo theo đó là mAP 3 lớp, P, R, không dùng được. Ở tầng hầm, chỉ đọc cột person, motorbike và person + motorbike.
 
 ![AP theo nhóm](figures/newscene/ap_by_group.png)
 
-**Hiệu theo cặp (bootstrap theo khối, CI 95%), exp02 − B0 v8s:**
+*Hình trên vẽ từ dự đoán local, kèm CI theo khối; chiều cao cột thấp hơn bảng chính thức khoảng 0.005.*
 
-| Nhóm | person + motorbike | person | motorbike | bicycle |
-|---|---|---|---|---|
-| gate | +0.228 [+0.212, +0.241] | +0.169 [+0.152, +0.180] | +0.288 [+0.268, +0.306] | +0.180 [+0.093, +0.283] |
-| gatehigh | +0.180 [+0.152, +0.200] | +0.124 [+0.088, +0.150] | +0.236 [+0.212, +0.253] | +0.099 [+0.016, +0.176] |
-| lane_day | −0.026 [−0.063, +0.001] | **−0.068 [−0.112, −0.040]** | +0.016 [−0.023, +0.044] | **−0.066 [−0.123, −0.005]** |
-| lane_dusk | +0.073 [+0.051, +0.089] | +0.030 [+0.007, +0.045] | +0.117 [+0.090, +0.138] | **−0.253 [−0.330, −0.174]** |
-| lane_night | +0.040 [+0.017, +0.061] | +0.004 [−0.019, +0.025] | +0.075 [+0.045, +0.103] | **−0.221 [−0.307, −0.135]** |
-| basement | **−0.087 [−0.116, −0.062]** | **−0.121 [−0.135, −0.110]** | −0.052 [−0.109, −0.007] | (4 xe) |
+**exp03 so với exp02** (số phụ): mAP50-95 person + motorbike chênh trong khoảng ±0.03, đổi chiều tùy video.
+- exp03 hơn ở v11 (+0.029), tầng hầm (+0.017) và v12 (+0.005).
+- exp03 thua ở v15 (−0.031) và v16 (−0.032).
 
-**exp03 so với exp02** (số phụ): chênh trong khoảng ±0.03, đổi chiều tùy video.
-- exp03 hơn ở v11 (+0.026) và tầng hầm (+0.015).
-- exp03 thua ở v15 (−0.020).
-
-Không có khác biệt kiến trúc nhất quán khi đổi domain, khớp với kết luận "v8s và 26s hòa" ở cảnh cổng. Hai model fine-tune hỏng theo cùng một kiểu.
+Không có khác biệt kiến trúc nhất quán khi đổi domain, khớp với kết luận "v8s và 26s hòa" ở cảnh cổng. Hai model fine-tune hỏng theo cùng một kiểu. B0 26s nhỉnh hơn B0 v8s ở mọi video mới (+0.02 đến +0.05 mAP50-95 person + motorbike).
 
 ## 4. Ở ngưỡng conf dùng thật: lỗi kiểu gì
 
-exp02 ở conf 0.257. Cột "nhầm lớp" là box ghép được với vật thật thuộc lớp khác, IoU ≥ 0.5.
+exp02 ở conf 0.257 (dự đoán local). Cột "nhầm lớp" là box ghép được với vật thật thuộc lớp khác, IoU ≥ 0.5.
 
 | Nhóm | Person: P / R | Person: FP nền | Bicycle: R | Bicycle: FN do nhầm lớp / bỏ sót | Motorbike: P / R | Motorbike: FP nền / FP nhầm lớp | Nhầm lớp chính |
 |---|---|---|---|---|---|---|---|
@@ -170,9 +232,12 @@ Confusion matrix ở conf 0.30. Cột là lớp thật, hàng là lớp đoán:
 
 1. **Mức độ lệch domain quyết định mức rớt:**
    - cùng cảnh, khác góc máy (v12): **không rớt**;
-   - khác cảnh nhưng vẫn nhìn từ trên cao (lối giữ xe): **rớt 0.06–0.12**, lợi thế fine-tune gần như biến mất;
-   - khác hẳn (tầng hầm, camera ngang): **COCO gốc tốt hơn fine-tune** (−0.09).
-2. **Fine-tune trên dữ liệu hẹp đánh đổi độ tổng quát lấy độ chuyên.** Model hơn COCO 0.23 ở cổng, nhưng thua COCO ở cảnh khác hẳn, và mất khả năng nhận xe đạp ở mọi cảnh mới.
+   - khác cảnh nhưng vẫn nhìn từ trên cao (lối giữ xe): mAP50-95 person + motorbike **rớt 0.05–0.12** (mAP50 rớt 0.09–0.18); lợi thế fine-tune so với COCO co từ +0.23 về −0.04 đến +0.08;
+   - khác hẳn (tầng hầm, camera ngang): **COCO gốc tốt hơn fine-tune** (−0.090 mAP50-95 person + motorbike; person −0.064 AP50, −0.120 AP50-95).
+2. **Fine-tune trên dữ liệu hẹp đánh đổi độ tổng quát lấy độ chuyên.**
+   - Model hơn COCO 0.23 ở cổng, nhưng thua COCO ở cảnh khác hẳn.
+   - Nó mất khả năng nhận xe đạp ở mọi cảnh mới: AP50 bicycle 0.11–0.36, so với 0.43–0.49 của B0 v8s.
+   - Ở lớp người, chênh lệch nằm nhiều ở độ khít box (AP50-95) hơn là ở khả năng tìm ra người (AP50).
 3. **Lớp hiếm chịu thiệt nhất khi lệch phân phối.** Đây là câu trả lời trực tiếp cho câu hỏi "thiết kế tập nhãn khi thực tế bị lệch phân phối":
    - xe đạp chỉ có 73 mẫu train ở cổng, nên khi gặp cảnh nhiều xe đạp (464 trong 90 ảnh v11) thì model sụp;
    - cần bổ sung mẫu lớp hiếm từ nhiều góc nhìn, hoặc cân nhắc gộp xe đạp vào "xe hai bánh" nếu mục đích chỉ là đếm.

@@ -90,3 +90,19 @@ def test_newscene_groups_cover_new_videos_once():
     g = en.select_groups(imgs)
     assert g["gate"] == [1] and g["lane_day"] == [2] and g["basement"] == [3, 4] and g["lane_night"] == [5]
     assert all(m in at.MODELS for m in en.MODELS) and all(a in en.MODELS and b in en.MODELS for a, b in en.PAIRS)
+
+
+def test_metrics_tables_rows_diffs_and_few_classes():
+    import metrics_tables as mt
+
+    def m(p, b, mo):
+        return {"mAP50": 0.5, "mAP50-95": 0.4, "P": 0.8, "R": 0.7,
+                "per_class": {"person": {"AP50": p, "AP50-95": p - 0.2}, "bicycle": {"AP50": b, "AP50-95": b - 0.2},
+                              "motorbike": {"AP50": mo, "AP50-95": mo - 0.2}}}
+    a, b = mt.row_values(m(0.9, 0.5, 0.7)), mt.row_values(m(0.8, 0.6, 0.7))
+    assert a["mAP50 P+M"] == pytest.approx(0.8) and a["mAP50-95 P+M"] == pytest.approx(0.6)
+    md = mt.group_table("T", {"images": 5, "instances": {"person": 100, "bicycle": 4, "motorbike": 50}},
+                        {"A": a, "B": b}, [("A", "B")])
+    assert "| *A − B* |" in md and "+0.100" in md                 # hiệu person AP50
+    assert "0.500*" in md and "bicycle dưới 30 instance" in md    # lớp ít mẫu bị đánh dấu
+    assert "**0.900**" in md                                      # tốt nhất cột person AP50 in đậm

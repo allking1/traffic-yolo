@@ -169,9 +169,9 @@ Bảo chốt ngày 06/12, sau khi thảo luận ưu nhược điểm:
      - **B0 COCO vẫn tốt nhất ở tầng hầm** (person 0.809): fine-tune trên cảnh cổng làm model chuyên hóa.
      - Nghi sót nhãn xe máy đỗ ở tập test tầng hầm.
    - ✅ **Câu hỏi 1 xong (12/12):** [`docs/newscene_zeroshot.md`](docs/newscene_zeroshot.md) (`scripts/eval_newscene.py`).
-     - exp02 zero-shot, mAP50-95 person + motorbike: cổng 0.590 → v12 0.650 (đổi góc máy: **không rớt**) → lối giữ xe 0.47–0.53 (**rớt 0.06–0.12**, lợi thế so với COCO co từ +0.23 về −0.03 đến +0.07) → tầng hầm: COCO tốt hơn (−0.09).
-     - Người gần như không rớt (AP 0.62–0.68) nhưng FP tăng, nên đếm dư 27–33%. Xe máy rớt từ 0.57 xuống 0.29–0.38.
-     - **Xe đạp sụp từ 0.43 xuống 0.10–0.19, kém cả B0.** Xe đạp nhìn ngang bị gọi là xe máy: quên kiến thức ở lớp hiếm (73 mẫu train).
+     - exp02 zero-shot (`model.val`), mAP50-95 person + motorbike: cổng 0.590 → v12 0.654 (đổi góc máy: **không rớt**) → lối giữ xe 0.47–0.54 (**rớt 0.05–0.12**; mAP50 rớt 0.09–0.18; lợi thế so với COCO co từ +0.23 về −0.04 đến +0.08) → tầng hầm: COCO tốt hơn (−0.09).
+     - Người không rớt ở AP50 (0.89–0.92); v11 thua B0 ở AP50-95 vì box kém khít. FP tăng, nên đếm dư 27–33%. Xe máy: AP50 từ 0.85 xuống 0.48–0.65, AP50-95 từ 0.57 xuống 0.28–0.39.
+     - **Xe đạp sụp: AP50 từ 0.59 xuống 0.11–0.36, AP50-95 từ 0.45 xuống 0.09–0.22, kém cả B0.** Xe đạp nhìn ngang bị gọi là xe máy: quên kiến thức ở lớp hiếm (73 mẫu train).
      - Ánh sáng không phải nguyên nhân chính; nguyên nhân là góc nhìn và thành phần vật thể.
    - **Việc tiếp theo:**
      1. ~~Câu hỏi 1~~ (xong).

@@ -88,6 +88,8 @@ def main(argv=None):
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--boot", type=int, default=1000)
     ap.add_argument("--block", type=float, default=30.0)
+    ap.add_argument("--official", action="store_true",
+                    help="chỉ chạy model.val chính thức cho từng nhóm (ghi <out>/official/...), rồi thoát")
     args = ap.parse_args(argv)
 
     conf = {m: float(v) for m, v in json.loads(args.conf_from.read_text(encoding="utf-8"))["conf_from_val"].items()
@@ -98,6 +100,9 @@ def main(argv=None):
         t_of = {r["file"]: float(r["t_sec"]) for r in csv.DictReader(fh)}
     keys_of_img = bb.blocks_of(images, t_of, args.block)
     run_dirs = {m: (at.find_run(args.runs_root, r) if k == "run" else None) for m, (r, k) in MODELS.items()}
+    if args.official:
+        official_eval(images, groups, run_dirs, args.data_root, args.out, args.imgsz, args.device)
+        return
 
     # dự đoán theo nhóm (cache), ghép lại thành danh sách song song với `images`
     prs, tps = {}, {}
@@ -156,6 +161,37 @@ def main(argv=None):
     (args.out / "newscene.md").write_text(md, encoding="utf-8")
     print(md)
     print(f"Đã ghi {args.out}")
+
+
+def official_eval(images: list[dict], groups: dict[str, list[int]], run_dirs: dict, data_root: Path, out: Path,
+                  imgsz: int, device) -> None:
+    """Số CHÍNH THỨC (model.val, cùng cách tính với Kaggle) cho từng nhóm: ghi danh sách ảnh video_<nhóm>.txt
+    + data_video_<nhóm>_abs.yaml trong dataset, chạy evaluate_split (B0: đổi id lớp sang COCO như eval_test.py).
+    Kết quả: <out>/official/<model>/<nhóm>/test_metrics.json."""
+    import yaml
+    from eval_test import GATE_TO_COCO, make_coco_id_test
+    from gatecount.evaluate import evaluate_split
+    from ultralytics import YOLO
+    base = yaml.safe_load((data_root / "data.yaml").read_text(encoding="utf-8"))
+    root = data_root.resolve()
+    for g, idx in groups.items():
+        lst = data_root / f"video_{g}.txt"
+        lst.write_text("".join(f"./{Path(images[i]['path']).resolve().relative_to(root).as_posix()}\n" for i in idx),
+                       encoding="utf-8")
+        y = data_root / f"data_video_{g}_abs.yaml"
+        y.write_text(yaml.safe_dump({**base, "path": str(root), "test": lst.name}, sort_keys=False,
+                                    allow_unicode=True), encoding="utf-8")
+        for m, (run, kind) in MODELS.items():
+            dst = out / "official" / run.replace(".pt", "") / g
+            if kind == "coco80":
+                names = YOLO(run).names
+                ty = make_coco_id_test(y, names, data_root.parent / f"newscene_{g}_cocoids")
+                keep = sorted({k for k, v in names.items() if v in GATE_TO_COCO.values()})
+                evaluate_split(run, ty, dst, split="test", imgsz=imgsz, batch=16, device=device, classes=keep,
+                               rename={v: k for k, v in GATE_TO_COCO.items()}, extra={"run": m, "group": g})
+            else:
+                evaluate_split(run_dirs[m] / "weights" / "best.pt", y, dst, split="test", imgsz=imgsz, batch=16,
+                               device=device, extra={"run": m, "group": g})
 
 
 def table_md(s: dict) -> str:
