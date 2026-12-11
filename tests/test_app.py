@@ -63,7 +63,7 @@ def test_load_video_applies_preset_with_seconds_to_frames(tiny):
     st = o["st"]
     assert st["line"] == [[0.0, 24.0], [64.0, 24.0]] and st["frame_idx"] == 7 and len(st["roi"]) == 3
     stride = o["stride"]                                   # gợi ý CPU cho video 10 fps
-    assert o["k"] == demo.frames_for(0.8, 10, stride) and o["confirm"] == demo.frames_for(0.3, 10, stride)
+    assert o["k"]["value"] == demo.frames_for(0.8, 10, stride) and o["confirm"]["value"] == demo.frames_for(0.3, 10, stride)
     assert o["margin"] == 3.0 and "gợi ý" in o["cfg_src"]
 
 
@@ -76,7 +76,7 @@ def test_save_then_reload_uses_saved(tiny):
     st, html = demo.save_config(st, *[vals[k] for k in demo.PARAMS])
     assert "Đã lưu" in html
     o = _out(demo.load_video(str(tiny), demo.empty_state(), "cpu"))
-    assert o["st"]["line"] == [[1.0, 10.0], [60.0, 12.0]] and o["k"] == 9 and o["stride"] == 2
+    assert o["st"]["line"] == [[1.0, 10.0], [60.0, 12.0]] and o["k"]["value"] == 9 and o["stride"] == 2
     assert o["imgsz"] == "640" and o["stabilize"] is False and "đã lưu" in o["cfg_src"]
     o2 = _out(demo.reset_to_suggested(o["st"], "cpu"))      # ↺ Khôi phục gợi ý: bỏ qua bản đã lưu
     assert o2["st"]["line"] == [[0.0, 24.0], [64.0, 24.0]] and "gợi ý" in o2["cfg_src"]
@@ -124,3 +124,18 @@ def test_gradio_fn_passes_request_and_keeps_generator():
     assert list(w("S", *range(len(demo.PARAMS)), "REQ")) == [("S", len(demo.PARAMS), "REQ")]
     w2 = demo.gradio_fn(lambda st, *vals: (st, vals[0]))
     assert "request" not in inspect.signature(w2).parameters and w2("S", 7, *range(len(demo.PARAMS) - 1)) == ("S", 7)
+
+
+def test_kc_slider_limits_grow_for_60fps_stride_1():
+    """Lỗi Bảo gặp ở video 15 (60 fps): k 1,5 s, hạ stride 6 -> 1 thì k = 90 frame > giới hạn cũ 60 của thanh trượt."""
+    st = demo.empty_state()
+    st["meta"] = {"fps": 60.0}
+    st["stride_prev"] = 6
+    st, ku, cu, txt = demo.rescale_kc(1, 15, 2, st)
+    assert ku["value"] == 90 and ku["maximum"] >= 90                 # 1,5 s ở 60 frame/giây
+    assert cu["value"] == 12 and cu["maximum"] >= 12
+    assert ku["maximum"] == demo.frames_for(demo.K_MAX_SEC, 60, 1)
+    st, ku, cu, _ = demo.rescale_kc(6, 90, 12, st)                    # quay về stride 6: thanh trượt co lại tối thiểu
+    assert ku["value"] == 15 and ku["maximum"] == demo.K_MIN_MAX and cu["maximum"] == demo.C_MIN_MAX
+    ku, cu, _ = demo.kc_updates(10_000, 0, 6, st)                     # giá trị ngoài khoảng bị kẹp lại
+    assert ku["value"] == ku["maximum"] and cu["value"] == 1

@@ -152,6 +152,24 @@ def kc_text(k, confirm, stride, st):
             f"{eff:.0f} frame xử lý/giây). Đổi stride thì k, c tự đổi theo để giữ nguyên số giây.")
 
 
+K_MAX_SEC, C_MAX_SEC = 5.0, 2.0       # giới hạn thanh trượt k, c tính theo giây (đổi ra frame theo fps, stride)
+K_MIN_MAX, C_MIN_MAX = 60, 30         # thanh trượt không bao giờ ngắn hơn mức này
+
+
+def kc_limits(st, stride) -> tuple[int, int]:
+    """Giá trị tối đa của thanh trượt k, c (frame). Video 60 fps với stride 1 xử lý 60 frame/giây, nên k = 1,5 s
+    là 90 frame: thanh trượt cố định 1-60 sẽ báo lỗi "Value 90 is greater than maximum value 60"."""
+    fps = video_fps(st)
+    return (max(K_MIN_MAX, frames_for(K_MAX_SEC, fps, stride)), max(C_MIN_MAX, frames_for(C_MAX_SEC, fps, stride)))
+
+
+def kc_updates(k, confirm, stride, st):
+    """gr.update cho k, c: đặt giá trị và nới giới hạn thanh trượt theo fps, stride (kẹp giá trị vào giới hạn)."""
+    kmax, cmax = kc_limits(st, stride)
+    k, confirm = min(max(1, int(k)), kmax), min(max(1, int(confirm)), cmax)
+    return gr.update(value=k, maximum=kmax), gr.update(value=confirm, maximum=cmax), kc_text(k, confirm, stride, st)
+
+
 def rescale_kc(new_stride, k, confirm, st):
     """Người dùng đổi stride: đổi k, c (đếm theo frame xử lý) để giữ nguyên số giây."""
     fps = video_fps(st)
@@ -159,14 +177,14 @@ def rescale_kc(new_stride, k, confirm, st):
     k2 = frames_for(seconds_for(k, fps, old), fps, new_stride)
     c2 = frames_for(seconds_for(confirm, fps, old), fps, new_stride)
     st["stride_prev"] = int(new_stride)
-    return st, k2, c2, kc_text(k2, c2, new_stride, st)
+    return (st, *kc_updates(k2, c2, new_stride, st))
 
 
 def apply_suggestion(dev_key, k, confirm, st):
     d = resolve_device(dev_key)
     s = suggest(d.kind, video_fps(st))
-    st, k2, c2, txt = rescale_kc(s["stride"], k, confirm, st)
-    return str(s["imgsz"]), s["stride"], s["display_fps"], st, k2, c2, txt
+    st, ku, cu, txt = rescale_kc(s["stride"], k, confirm, st)
+    return str(s["imgsz"]), s["stride"], s["display_fps"], st, ku, cu, txt
 
 
 # ====================================================================== video + vẽ vạch / ROI
@@ -323,12 +341,12 @@ def apply_values(v: dict, st, src: str):
     st["cfg_src"] = src
     dev_key = v["device"] if v["device"] in [c[1] for c in device_choices()] else "auto"
     model_key = v["model"] if v["model"] in REG.keys() + [CUSTOM] else REG.default.key
+    k_upd, c_upd, kc_md = kc_updates(v["k"], v["confirm"], v["stride"], st)
     vals = [model_key, gr.update(value=v.get("custom", ""), visible=model_key == CUSTOM), model_card(model_key),
             dev_key, device_hint(dev_key, st), str(v["imgsz"]), int(v["stride"]), float(v["conf"]),
             float(v["start"]), float(v["duration"]), bool(v["roi_blackout"]), bool(v["save_video"]),
             int(v["disp_fps"]), bool(v["realtime"]), bool(v["show_ids"]), bool(v["show_trails"]),
-            bool(v["show_conf"]), int(v["k"]), int(v["confirm"]), float(v["margin"] or 0), bool(v["stabilize"]),
-            kc_text(v["k"], v["confirm"], v["stride"], st)]
+            bool(v["show_conf"]), k_upd, c_upd, float(v["margin"] or 0), bool(v["stabilize"]), kc_md]
     frame_upd = (gr.update(maximum=max(0, st["meta"]["frames"] - 1), value=st["frame_idx"]) if st["meta"]
                  else gr.update())
     return (*vals, frame_upd, st, render_setup(st), describe_setup(st), cfg_src_html(st), video_info(st))
