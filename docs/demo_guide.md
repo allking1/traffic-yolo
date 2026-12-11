@@ -157,11 +157,25 @@ Nút **"Áp dụng cấu hình gợi ý"** tự đặt các giá trị trên. Vi
 
 ### A7. Mẹo đặt vạch
 
-- Đặt ở chỗ người và xe **đi đều một hướng**, vạch **cắt ngang** dòng di chuyển.
-- **Tránh** chỗ người hoặc xe đứng chờ (ngay cổng lúc ùn), và chỗ rẽ hoặc vòng quanh bồn cây.
-- Vạch chỉ cần dài vừa chắn hết lối cần đếm. Đi vòng qua đầu mút vạch thì không bị đếm.
-- **Tự kiểm tra:** sau khi chạy, nếu "Track quay đầu" nhiều, hoặc tăng m mà số đếm thay đổi mạnh, thì vạch đang đặt ở chỗ chưa tốt.
-- **Vạch gợi ý (★)** cho cả 16 video được chọn bằng `scripts/tune_line.py`: đặt một vạch mồi ngang lối đi chính, thử 25 vị trí và góc quanh đó trên quỹ đạo thật của 180 giây đầu, rồi giữ vạch có nhiều lượt "sạch" nhất (ít track quay đầu, ít track đứt ngay tại vạch, ít phụ thuộc m). Cách chọn, bảng kết quả và giới hạn (chưa có đếm tay để chấm sai số thật) ở `docs/count_presets.md`.
+Vạch là thứ **bạn được tự chọn**: không có vạch "đúng" duy nhất, chỉ có vạch giúp tracker và bộ đếm làm việc dễ hơn. Các mẹo dưới đây rút ra từ lần quét 25 vị trí × 16 video (`docs/count_presets.md`).
+
+**Chọn chỗ đặt**
+- **Cắt ngang dòng đi**, vạch gần vuông góc với hướng người và xe di chuyển. Đi song song với vạch thì điểm chân lượn quanh vạch, dễ sinh lượt ảo.
+- **Chắn hết bề rộng lối đi** cần đếm (cả lòng đường lẫn vỉa hè, cả cổng chính lẫn cổng nhỏ). Đi vòng qua đầu mút vạch thì không được đếm.
+- **Tránh chỗ đứng chờ**: hàng xe chờ ra cổng, người đứng nói chuyện, chỗ dắt xe. Đứng lâu trên vạch thì box rung qua lại; đây là nguyên nhân chính của "track quay đầu". Ở video đông giờ tan (v3, v7, v9, v10, v12), không vị trí nào tránh được hẳn, nên số đếm ở đó kém tin cậy nhất.
+- **Cách mép ROI và mép ảnh một khoảng** (khoảng 5–10% chiều cao ảnh). Track vừa xuất hiện cần vài frame mới ổn định (k), và phía lúc mới sinh không được tính là một lượt. Vạch sát chỗ đối tượng mới xuất hiện sẽ bỏ sót.
+- **Chỗ nhìn rõ, ít che khuất**: tránh tán cây, mái che, cột. Bị che thì tracker mất dấu rồi gán ID mới ngay tại vạch ("đứt gần vạch"), dễ sót hoặc đếm hai lần.
+- **Chỗ dòng đi đều một hướng**, tránh ngã rẽ và vòng quanh bồn cây. Nếu ngay sau vạch mọi người rẽ, có thể **nghiêng vạch theo hướng rẽ**: ở cổng D3, các vạch tốt nhất đều nghiêng khoảng 5–10° vì người vào cổng rẽ trái ngay.
+
+**Chọn chiều**
+- Mũi tên vàng chỉ phía **VÀO**. Chọn chiều nào là VÀO tùy câu hỏi bạn muốn trả lời (vào trường, vào bãi xe, xuống hầm…). Bấm **⇄ Đảo chiều** để đổi; số lượt không đổi, chỉ đổi nhãn VÀO và RA.
+
+**Tự kiểm tra sau khi chạy**
+- **Track quay đầu** nhiều (quá vài % số lượt): vạch đang ở chỗ đứng chờ hoặc chỗ rẽ. Dời vạch vài chục pixel về phía dòng đi đều hơn.
+- **Đổi m** (ví dụ từ 0,5% lên 1,5% chiều cao) mà số lượt thay đổi mạnh: điểm chân đang lượn quanh vạch. Vị trí tốt thì số lượt gần như không đổi.
+- **Có tracks.csv rồi thì đổi vạch không cần chạy lại model**: `scripts/count_video.py --from-tracks` đếm lại trong vài giây (mục B4).
+
+**Vạch gợi ý (★)** của 16 video được chọn bằng `scripts/tune_line.py` theo đúng các tiêu chí trên. Script đặt một vạch mồi ngang lối đi chính, thử 25 vị trí và góc quanh đó trên quỹ đạo thật của 180 giây đầu, rồi giữ vạch có nhiều lượt "sạch" nhất (ít track quay đầu, ít track đứt ngay tại vạch, ít phụ thuộc m). Đây là điểm xuất phát, cứ sửa nếu bạn cần đếm chỗ khác. Bảng kết quả và giới hạn (chưa có đếm tay) ở `docs/count_presets.md`.
 
 ### A8. Xử lý sự cố
 

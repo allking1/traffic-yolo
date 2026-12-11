@@ -28,16 +28,16 @@ k, c ghi theo **giây**; giao diện đổi ra số frame theo fps của video v
 | video 8.MOV | D3 cổng | (512, 434) → (1199, 724), frame 300 | 1 s | 0.2 s | 8 px (0.75%) | 417 (107/310) | 12 | 188 | 26 | 413 lượt, 12 quay đầu |
 | video 9.MOV | D3 cổng | (572, 443) → (1259, 749), frame 300 | 1 s | 0.2 s | 8 px (0.75%) | 880 (128/752) | 72 | 490 | 151 | 840 lượt, 59 quay đầu |
 | video 10.MOV | D3 cổng | (590, 504) → (1286, 744), frame 300 | 1 s | 0.2 s | 8 px (0.75%) | 794 (119/675) | 60 | 472 | 105 | 778 lượt, 57 quay đầu |
-| video 11.MOV | D7 lối giữ xe | (1919, 594) → (628, 594), frame 300 | 2 s | 0.2 s | 5 px (0.5%) | 560 (380/180) | 41 | 76 | 100 | 504 lượt, 33 quay đầu |
+| video 11.MOV | D7 lối giữ xe | (628, 594) → (1919, 594), frame 300 | 2 s | 0.2 s | 5 px (0.5%) | 560 (180/380) | 41 | 76 | 100 | 504 lượt, 33 quay đầu |
 | video 12.mp4 | D3 góc cao | (775, 282) → (1559, 532), frame 150 | 1.5 s | 0.2 s | 8 px (0.75%) | 749 (306/443) | 47 | 356 | 91 | 743 lượt, 45 quay đầu |
 | video 13.MOV | C8 tầng hầm | (1155, 512) → (435, 593), frame 300 | 2 s | 0.3 s | 5 px (0.5%) | 65 (41/24) | 5 | 11 | 11 | 66 lượt, 8 quay đầu |
 | video 14.MOV | C8 tầng hầm | (1179, 527) → (503, 664), frame 300 | 2 s | 0.5 s | 32 px (3%) | 61 (39/22) | 3 | 4 | 3 | 66 lượt, 5 quay đầu |
-| video 15.MOV | D7 lối giữ xe | (1919, 725) → (538, 481), frame 300 | 1.5 s | 0.2 s | 11 px (1%) | 324 (271/53) | 17 | 39 | 30 | 326 lượt, 17 quay đầu |
-| video 16.MOV | D7 lối giữ xe | (1919, 718) → (617, 488), frame 300 | 1 s | 0.2 s | 8 px (0.75%) | 472 (402/70) | 28 | 68 | 37 | 468 lượt, 26 quay đầu |
+| video 15.MOV | D7 lối giữ xe | (538, 481) → (1919, 725), frame 300 | 1.5 s | 0.2 s | 11 px (1%) | 324 (53/271) | 17 | 39 | 30 | 326 lượt, 17 quay đầu |
+| video 16.MOV | D7 lối giữ xe | (617, 488) → (1919, 718), frame 300 | 1 s | 0.2 s | 8 px (0.75%) | 472 (70/402) | 28 | 68 | 37 | 468 lượt, 26 quay đầu |
 
 Cột: *Lượt* trong cửa sổ phân tích (≤ 180 s đầu); *Quay đầu* = số track có cả VÀO và RA; *Đứt gần vạch* = số đầu/cuối track nằm cách vạch < 4% chiều cao ảnh; *Lệch khi đổi m* = chênh lệch số lượt giữa m = 0,6% và 1,5%.
 
-Hướng VÀO: D3 cổng: VÀO = từ đường phố đi vào trường (xuống phía dưới ảnh); D3 góc cao: VÀO = từ đường phố đi vào trường (xuống phía dưới ảnh); D7 lối giữ xe: VÀO = đi lên phía trên ảnh (ra xa camera, về cuối lối); ngược lại thì bấm Đảo chiều; C8 tầng hầm: VÀO = đi xuống tầng hầm (lên phía trên ảnh).
+Hướng VÀO: D3 cổng: VÀO = từ đường phố đi vào trường (xuống phía dưới ảnh); D3 góc cao: VÀO = từ đường phố đi vào trường (xuống phía dưới ảnh); D7 lối giữ xe: VÀO = đi xuống phía dưới ảnh (về phía camera); vạch chỉ là gợi ý, đổi theo mục A7 Mẹo đặt vạch; C8 tầng hầm: VÀO = đi xuống tầng hầm (lên phía trên ảnh).
 
 ## Nhận xét
 

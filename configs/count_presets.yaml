@@ -257,8 +257,8 @@ videos:
   video 11.MOV:
     ref_frame: 300
     line:
-    - [1919.0, 593.6]
     - [628.3, 593.6]
+    - [1919.0, 593.6]
     roi:
     - [1123, -122]
     - [1816, -119]
@@ -276,9 +276,9 @@ videos:
     confirm_sec: 0.2
     margin_px: 5.4
     model: exp06
-    inside: VÀO = đi lên phía trên ảnh (ra xa camera, về cuối lối); ngược lại thì bấm Đảo chiều
+    inside: VÀO = đi xuống phía dưới ảnh (về phía camera); vạch chỉ là gợi ý, đổi theo mục A7 Mẹo đặt vạch
     note: 'Chọn tự động trên 180 s đầu: 560 lượt, 41 track quay đầu.'
-    metrics: {window_s: 180.0, eff_fps: 10.0, events: 560, in: 380, out: 180, uturn_tracks: 41, frag_near_line: 76, m_spread: 100, candidates: 25}
+    metrics: {window_s: 180.0, eff_fps: 10.0, events: 560, in: 180, out: 380, uturn_tracks: 41, frag_near_line: 76, m_spread: 100, candidates: 25}
   video 12.mp4:
     ref_frame: 150
     line:
@@ -357,8 +357,8 @@ videos:
   video 15.MOV:
     ref_frame: 300
     line:
-    - [1918.7, 724.7]
     - [538.5, 481.4]
+    - [1918.7, 724.7]
     roi:
     - [695, -277]
     - [1025, -282]
@@ -379,14 +379,14 @@ videos:
     confirm_sec: 0.2
     margin_px: 10.8
     model: exp06
-    inside: VÀO = đi lên phía trên ảnh (ra xa camera, về cuối lối); ngược lại thì bấm Đảo chiều
+    inside: VÀO = đi xuống phía dưới ảnh (về phía camera); vạch chỉ là gợi ý, đổi theo mục A7 Mẹo đặt vạch
     note: 'Chọn tự động trên 180 s đầu: 324 lượt, 17 track quay đầu.'
-    metrics: {window_s: 180.0, eff_fps: 10.0, events: 324, in: 271, out: 53, uturn_tracks: 17, frag_near_line: 39, m_spread: 30, candidates: 25}
+    metrics: {window_s: 180.0, eff_fps: 10.0, events: 324, in: 53, out: 271, uturn_tracks: 17, frag_near_line: 39, m_spread: 30, candidates: 25}
   video 16.MOV:
     ref_frame: 300
     line:
-    - [1919.0, 718.0]
     - [617.3, 488.5]
+    - [1919.0, 718.0]
     roi:
     - [870, -397]
     - [1233, -393]
@@ -407,6 +407,6 @@ videos:
     confirm_sec: 0.2
     margin_px: 8.1
     model: exp06
-    inside: VÀO = đi lên phía trên ảnh (ra xa camera, về cuối lối); ngược lại thì bấm Đảo chiều
+    inside: VÀO = đi xuống phía dưới ảnh (về phía camera); vạch chỉ là gợi ý, đổi theo mục A7 Mẹo đặt vạch
     note: 'Chọn tự động trên 180 s đầu: 472 lượt, 28 track quay đầu.'
-    metrics: {window_s: 180.0, eff_fps: 10.0, events: 472, in: 402, out: 70, uturn_tracks: 28, frag_near_line: 68, m_spread: 37, candidates: 25}
+    metrics: {window_s: 180.0, eff_fps: 10.0, events: 472, in: 70, out: 402, uturn_tracks: 28, frag_near_line: 68, m_spread: 37, candidates: 25}

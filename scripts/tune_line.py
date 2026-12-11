@@ -52,7 +52,7 @@ OUT_MD = REPO / "docs" / "count_presets.md"
 SCENE_IN = {
     "gate": ((0.0, 1.0), "VÀO = từ đường phố đi vào trường (xuống phía dưới ảnh)"),
     "gatehigh": ((0.0, 1.0), "VÀO = từ đường phố đi vào trường (xuống phía dưới ảnh)"),
-    "lane": ((0.0, -1.0), "VÀO = đi lên phía trên ảnh (ra xa camera, về cuối lối); ngược lại thì bấm Đảo chiều"),
+    "lane": ((0.0, 1.0), "VÀO = đi xuống phía dưới ảnh (về phía camera); vạch chỉ là gợi ý, đổi theo mục A7 Mẹo đặt vạch"),
     "basement": ((0.0, -1.0), "VÀO = đi xuống tầng hầm (lên phía trên ảnh)"),
 }
 SCENE_VI = {"gate": "D3 cổng", "gatehigh": "D3 góc cao", "lane": "D7 lối giữ xe", "basement": "C8 tầng hầm"}

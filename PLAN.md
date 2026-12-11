@@ -620,7 +620,7 @@ Kế hoạch gốc (giữ để đối chiếu):
 
 ## 9. Việc còn treo và câu hỏi cần hỏi Bảo ở đầu phiên mới
 
-**Giao diện bản 3: xong và đã commit 11/12** (mục 6F). Gợi ý vạch, k, c, m có đủ 16 video (`docs/count_presets.md`); quỹ đạo 180 s đầu mỗi video ở `work/tune/` (không commit), dùng lại được cho bước I. **Còn hỏi Bảo:** ở lối giữ xe D7 (v11, v15, v16), chiều VÀO đang đặt là "đi lên phía trên ảnh". Đó có phải là đi vào bãi giữ xe không? Nếu ngược thì đổi hướng `lane` trong `SCENE_IN` của `scripts/tune_line.py` và chạy lại script.
+**Giao diện bản 3: xong và đã commit 11/12** (mục 6F). Gợi ý vạch, k, c, m có đủ 16 video (`docs/count_presets.md`); quỹ đạo 180 s đầu mỗi video ở `work/tune/` (không commit), dùng lại được cho bước I. **Chiều VÀO ở lối giữ xe D7 (v11, v15, v16):** Bảo chốt 11/12 đổi thành "đi xuống phía dưới ảnh" (về phía camera), ghi trung tính vì chưa chắc đó là vào nhà giữ xe. Vạch D7 chỉ là gợi ý, đổi theo mục A7 "Mẹo đặt vạch" trong `docs/demo_guide.md`.
 
 0. **Repo GitHub đang public, nhưng ảnh trong `docs/figures/` có học sinh** (ảnh ROI, camera trôi, hình exp01; ảnh cắt cận mặt ở `docs/figures/labeling/` chưa commit). Lần commit ngày 06/12 bị chặn vì lý do này. Hai lựa chọn đã đưa cho Bảo, **chưa có trả lời**:
    - để ảnh có người ngoài repo (trên Drive `exports/figures/`) và gỡ khỏi repo (lịch sử git vẫn còn, trừ khi viết lại lịch sử);
