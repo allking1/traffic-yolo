@@ -18,6 +18,7 @@ weights/
 - Chỉ cần **`exp06.pt`** là chạy được giao diện. Các file khác dùng để so sánh.
 - Model COCO gốc (`yolov8s.pt`, `yolo26s.pt`, mục "B0" trong giao diện) do ultralytics **tự tải** ở lần chạy đầu.
 - Kiểm tra máy đã đủ chưa: `python scripts/check_setup.py`.
+- Model khác YOLO (Faster R-CNN `.pth`, RF-DETR, ...): cũng đặt ở đây, khai báo theo [`docs/add_model.md`](../docs/add_model.md). Mọi file trong `weights/` trừ README đều không commit.
 
 Nguồn gốc (run trên Kaggle, chọn epoch tốt nhất trên val; số liệu trong `EXPERIMENTS.md`):
 

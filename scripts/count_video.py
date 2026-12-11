@@ -69,10 +69,11 @@ def build_config(a) -> RunConfig:
         cfg = RunConfig.from_json(a.config)
     else:
         spec = ModelSpec.custom(a.weights) if a.weights else (reg.get(a.model) if a.model else reg.default)
-        cfg = RunConfig(weights=str(spec.path), conf=spec.conf, model_key=spec.key, imgsz=spec.imgsz)
+        cfg = RunConfig(**spec.run_fields(), conf=spec.conf, imgsz=spec.imgsz)
     if a.model and a.config:
         spec = reg.get(a.model)
-        cfg.weights, cfg.model_key = str(spec.path), spec.key
+        for k, v in spec.run_fields().items():
+            setattr(cfg, k, v)
     for k in ("conf", "imgsz", "iou", "stride", "start", "duration", "ref_frame", "k", "confirm", "margin"):
         v = getattr(a, k)
         if v is not None:

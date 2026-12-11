@@ -3,6 +3,9 @@
 Ánh xạ theo tên (không theo chỉ số) để mọi model đều dùng được:
 - model của nhóm: 0 person, 1 bicycle, 2 motorbike;
 - model COCO gốc: 0 person, 1 bicycle, 3 motorcycle (-> motorbike), cùng 77 lớp khác bị bỏ qua.
+
+Model ngoài ultralytics (Faster R-CNN, RF-DETR, ...): khai báo `framework`, `classes`, `options`
+(xem gatecount/detectors.py và docs/add_model.md).
 """
 from __future__ import annotations
 
@@ -36,6 +39,15 @@ class ModelSpec:
     test: dict = field(default_factory=dict)
     note: str = ""
     default: bool = False
+    framework: str = "ultralytics"     # ultralytics | torchvision | rfdetr | custom
+    classes: dict | None = None        # {id đầu ra của model: tên lớp}; bắt buộc nếu không phải ultralytics
+    options: dict = field(default_factory=dict)
+
+    def run_fields(self) -> dict:
+        """Các trường RunConfig xác định model (dùng chung cho giao diện và CLI)."""
+        return {"weights": str(self.path), "model_key": self.key, "framework": self.framework,
+                "class_names": dict(self.classes) if self.classes else None,
+                "model_options": dict(self.options) if self.options else None}
 
     @property
     def path(self) -> Path | str:
@@ -60,8 +72,9 @@ class ModelSpec:
 
     def describe_md(self, columns: dict | None = None) -> str:
         """Thẻ mô tả (markdown) cho giao diện."""
+        fw = "" if self.framework == "ultralytics" else f" · framework **{self.framework}**"
         lines = [f"**{self.name}**" + ("" if self.available else "  — ⚠ chưa có trọng số trên máy"),
-                 f"- Kiến trúc: {self.arch} · khởi tạo: {self.init} · imgsz {self.imgsz} · conf gợi ý **{self.conf}**",
+                 f"- Kiến trúc: {self.arch}{fw} · khởi tạo: {self.init} · imgsz {self.imgsz} · conf gợi ý **{self.conf}**",
                  f"- Dữ liệu train: {self.train_data}",
                  f"- Dữ liệu val: {self.val_data}",
                  f"- Chưa từng thấy: {self.unseen}"]
@@ -71,6 +84,9 @@ class ModelSpec:
             lines.append(f"- Test (mAP50-95 person + motorbike): {cells}")
         if self.note:
             lines.append(f"- Nhận xét: {self.note}")
+        if self.framework != "ultralytics":
+            lines.append("- Model ngoài ultralytics: chạy bằng PyTorch (GPU NVIDIA nếu có, không thì CPU; OpenVINO chỉ "
+                         "dùng cho YOLO). Ô imgsz không áp dụng, cỡ ảnh theo `options` trong models.yaml.")
         return "\n".join(lines)
 
 
@@ -102,6 +118,15 @@ def load_registry(path: str | Path = DEFAULT_REGISTRY) -> Registry:
             raise ValueError(f"models.yaml: model thứ {i} ({d.get('key')}) thiếu trường {miss}")
         if not 0 < float(d["conf"]) < 1:
             raise ValueError(f"models.yaml: conf của {d['key']} phải nằm trong (0, 1)")
+        fw = d.get("framework", "ultralytics")
+        if fw not in ("ultralytics", "torchvision", "rfdetr", "custom"):
+            raise ValueError(f"models.yaml: framework '{fw}' của {d['key']} không hỗ trợ")
+        if fw != "ultralytics":
+            cls = d.get("classes") or {}
+            if not cls:
+                raise ValueError(f"models.yaml: {d['key']} ({fw}) phải khai báo classes: {{id: tên lớp}}")
+            if not any(str(n).lower() in ALIASES for n in cls.values()):
+                raise ValueError(f"models.yaml: classes của {d['key']} không có lớp nào trong {CLASSES}")
         models.append(ModelSpec(**d))
     keys = [m.key for m in models]
     if len(set(keys)) != len(keys):

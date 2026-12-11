@@ -63,7 +63,7 @@ INFER_LOCK = threading.Lock()
 # Thông số RunConfig theo cách đổi khi chạy tiếp (xem docstring đầu file).
 RESTART_FIELDS = ("start", "ref_frame")
 RECOUNT_FIELDS = ("line", "margin", "k", "confirm", "roi")
-MODEL_FIELDS = ("weights", "model_key", "backend", "device", "imgsz")
+MODEL_FIELDS = ("weights", "model_key", "backend", "device", "imgsz", "framework", "class_names", "model_options")
 VIEW_FIELDS = ("realtime", "show_ids", "show_trails", "show_conf", "out_width")
 CLASS_COLORS = {"person": (80, 200, 80), "bicycle": (255, 170, 30), "motorbike": (220, 90, 230)}      # BGR
 GROUP_COLORS = {"pedestrian": (80, 200, 80), "rider": (0, 165, 255), "bicycle": (255, 170, 30),
@@ -85,6 +85,9 @@ class RunConfig:
     roi: list | None = None            # đa giác [[x, y], ...] trong hệ tham chiếu; None = cả khung
     roi_blackout: bool = False         # tô đen ngoài ROI trước khi detect (giống ảnh lúc train)
     backend: str = "torch"             # torch | openvino
+    framework: str = "ultralytics"     # ultralytics | torchvision | rfdetr | custom (gatecount/detectors.py)
+    class_names: dict | None = None    # model ngoài ultralytics: {id đầu ra: tên lớp}
+    model_options: dict | None = None  # model ngoài ultralytics: tùy chọn của adapter
     device: str | None = None          # tham số device của ultralytics: None (tự chọn), "cpu", "0", "intel:gpu"
     # --- chỉ dùng cho đếm qua vạch
     line: dict | None = None           # {"p1": [x, y], "p2": [x, y]} trong hệ tham chiếu
@@ -488,6 +491,11 @@ class _Job:
 
     def _load_model(self) -> None:
         cfg = self.cfg
+        if cfg.framework not in ("", "ultralytics"):   # Faster R-CNN, RF-DETR, ...: PyTorch (OpenVINO chỉ cho YOLO)
+            from gatecount.detectors import load_external
+            self.model = load_external(cfg.framework, cfg.weights, cfg.class_names or {}, cfg.model_options)
+            self.cmap = ClassMap(self.model.names)
+            return
         weights = cfg.weights
         if cfg.backend == "openvino":
             from gatecount.devices import openvino_weights

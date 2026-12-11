@@ -101,6 +101,10 @@ python -X utf8 -m pytest -q tests
 
 Mọi test phải đạt (`passed`). Một vài test có thể báo `skipped` vì thiếu ảnh tham chiếu ROI; ảnh này không được đưa lên GitHub vì có học sinh. Như vậy là bình thường.
 
+## Thêm model bạn đã train (Faster R-CNN, RF-DETR, ...)
+
+Xem [`docs/add_model.md`](add_model.md): cần gửi gì, khai báo trong `configs/models.yaml` thế nào, kiểm tra bằng `scripts/check_model.py`.
+
 ## Cập nhật khi nhóm có code mới
 
 ```

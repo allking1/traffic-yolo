@@ -422,10 +422,13 @@ def build_cfg(st, v: dict, **extra) -> RunConfig:
         raise gr.Error("Chưa chọn video (cột trái, mục ②).")
     spec = resolve_spec(v["model"], v["custom"])
     dev = resolve_device(v["device"])
+    backend, device = dev.backend, dev.device
+    if spec.framework != "ultralytics" and backend == "openvino":   # OpenVINO chỉ cho YOLO: model khác chạy CPU
+        backend, device = "torch", "cpu"
     roi = st["roi"] if len(st["roi"]) >= 3 else None
-    return RunConfig(weights=str(spec.path), conf=float(v["conf"]), model_key=spec.key, imgsz=int(v["imgsz"]),
+    return RunConfig(**spec.run_fields(), conf=float(v["conf"]), imgsz=int(v["imgsz"]),
                      stride=int(v["stride"]), start=float(v["start"] or 0), duration=float(v["duration"] or 0),
-                     roi=roi, roi_blackout=bool(v["roi_blackout"] and roi), backend=dev.backend, device=dev.device,
+                     roi=roi, roi_blackout=bool(v["roi_blackout"] and roi), backend=backend, device=device,
                      ref_frame=st["frame_idx"], realtime=bool(v["realtime"]), show_ids=bool(v["show_ids"]),
                      show_trails=bool(v["show_trails"]), show_conf=bool(v["show_conf"]),
                      save_video=bool(v["save_video"]), out_width=1280, **extra)
@@ -615,6 +618,14 @@ class Throttle:
 
 
 # ====================================================================== chạy / tạm dừng / chạy tiếp (chung 2 tab)
+def run_device_label(cfg: RunConfig, v: dict) -> str:
+    """Thiết bị thật sự chạy: model ngoài ultralytics không dùng được OpenVINO nên chạy CPU."""
+    dev = resolve_device(v["device"])
+    if dev.backend == "openvino" and cfg.backend != "openvino":
+        return f"CPU (PyTorch · {cfg.framework} không chạy được OpenVINO)"
+    return dev.label
+
+
 def make_cfg(mode: str, st, v: dict) -> RunConfig:
     if mode == "detect":
         return build_cfg(st, v)
@@ -697,7 +708,7 @@ def start_run(mode, st, *vals, request: gr.Request):
     my = new_token(key)
     if old and old["state"] == "paused" and old.get("job") is not None:
         old["job"].finalize()                      # đang chạy thì vòng lặp cũ tự kết thúc khi thấy token đổi
-    dev_label = resolve_device(v["device"]).label
+    dev_label = run_device_label(cfg, v)
     e = SESS[key] = {"token": my, "state": "loading", "job": None, "vals": watch_snapshot(mode, st, v),
                      "dev_label": dev_label, "total": total_seconds(st, v["start"], v["duration"]), "step": None}
     LIVE[sid] = {k: v[k] for k in LIVE_KEYS}
@@ -741,7 +752,7 @@ def resume_run(mode, st, *vals, request: gr.Request):
         raise gr.Error(f"Không áp dụng được thông số mới: {ex}") from ex
     if TOKEN.get(key) != my:
         return
-    e.update(state="running", vals=watch_snapshot(mode, st, v), dev_label=resolve_device(v["device"]).label,
+    e.update(state="running", vals=watch_snapshot(mode, st, v), dev_label=run_device_label(cfg, v),
              total=total_seconds(st, v["start"], v["duration"]))
     yield from drive(key, job, my)
 

@@ -15,6 +15,7 @@ Giao diện local có hai chức năng: **mật độ** (số người, xe máy,
 - Cách dùng, ý nghĩa từng ô, cơ chế đếm: [docs/demo_guide.md](docs/demo_guide.md) (cũng có trong tab "❓ Hướng dẫn").
 - ByteTrack, k/c/m, cách tính VÀO/RA/quay đầu kèm ví dụ, so sánh tracker (dùng cho báo cáo): [docs/tracking_counting.md](docs/tracking_counting.md).
 - Kiểm tra máy: `python -X utf8 scripts/check_setup.py`.
+- Thêm model khác YOLO (Faster R-CNN, RF-DETR, ...) bạn trong nhóm đã train: [docs/add_model.md](docs/add_model.md).
 - Video có ★ đã có sẵn vạch, ROI, k, c, m gợi ý ([docs/count_presets.md](docs/count_presets.md)); nút 💾 lưu cấu hình riêng của bạn cho từng video.
 
 ## Cách làm việc
@@ -49,6 +50,7 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 | `scripts/count_video.py` | Đếm lượt qua vạch / thống kê box theo frame không cần giao diện; `--from-tracks` đếm lại nhanh để tinh chỉnh |
 | `scripts/tune_line.py` | Tìm vạch đếm và k, c, m gợi ý cho từng video từ quỹ đạo đã track; ghi `configs/count_presets.yaml` và `docs/count_presets.md` |
 | `scripts/check_setup.py` | Kiểm tra máy đã đủ thư viện, thiết bị, trọng số, video để chạy giao diện chưa |
+| `scripts/check_model.py` | Kiểm tra một model trong `configs/models.yaml`: nạp được không, id lớp ánh xạ đúng chưa, tốc độ, ảnh mẫu có box |
 | `scripts/make_colab_notebook.py` | Sinh `notebooks/colab_train.ipynb`. **Không sửa notebook bằng tay**: sửa script này rồi chạy lại |
 
 Trên Colab: mở `notebooks/colab_train.ipynb` (File → Open notebook → GitHub → `allking1/traffic-yolo`).

@@ -40,4 +40,5 @@ DL-traffic-kaggle-output*/
 DL-traffic_kaggle_output*/
 
 # Trong so cua nhom (tai tu Drive, xem weights/README.md); work/ov/ = model OpenVINO tu export
-weights/*.pt
+weights/*
+!weights/README.md

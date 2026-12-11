@@ -8,6 +8,8 @@ Cài đặt trên máy mới (cho các bạn trong nhóm): xem [`docs/team_setup
 
 Giải thích ByteTrack, k/c/m và cách tính VÀO/RA/quay đầu kèm ví dụ, viết để dùng cho báo cáo: xem [`docs/tracking_counting.md`](tracking_counting.md).
 
+Thêm model khác YOLO (Faster R-CNN, RF-DETR, ...) vào danh sách model: xem [`docs/add_model.md`](add_model.md).
+
 <!-- APP_HELP_START -->
 ## Phần A — Hướng dẫn sử dụng
 

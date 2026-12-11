@@ -13,6 +13,9 @@
 # weights: đường dẫn tương đối gốc repo, hoặc tên model chuẩn (ultralytics tự tải).
 #   Trọng số của nhóm nằm ở weights/<key>.pt (không commit; tải từ Drive DL-traffic/exports/weights/,
 #   xem weights/README.md và docs/team_setup.md).
+#
+# Model khác YOLO (Faster R-CNN torchvision, RF-DETR, framework khác): thêm framework / classes / options,
+#   kiểm tra bằng scripts/check_model.py. Hướng dẫn đầy đủ và mẫu khai báo: docs/add_model.md.
 
 test_columns:
   D3: "D3 cổng (v6+v9)"
