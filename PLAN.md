@@ -175,7 +175,7 @@ Bảo chốt ngày 06/12, sau khi thảo luận ưu nhược điểm:
      - Ánh sáng không phải nguyên nhân chính; nguyên nhân là góc nhìn và thành phần vật thể.
    - **Việc tiếp theo:**
      1. ~~Câu hỏi 1~~ (xong).
-     2. **Bước đếm (F/I) dùng exp06** (conf ban đầu 0.467, chỉnh theo sai số đếm). Đây vẫn là ưu tiên cao nhất.
+     2. ~~Bước đếm F + giao diện demo~~ (xong 11/12, mục F). **Còn lại: bước I** (nhóm đếm tay 2–3 đoạn theo quy ước "đếm lượt" ở `docs/demo_guide.md` mục 3.3, rồi quét tham số bằng `scripts/count_video.py --from-tracks`).
      3. Tùy chọn: sửa nhãn tầng hầm (version 3) và chấm lại cả 4 model; `docs/dataset_gate_v2.md`; `audit_labels`.
 
 ---
@@ -195,7 +195,7 @@ Bảo chốt ngày 06/12, sau khi thảo luận ưu nhược điểm:
 | Bước B: gán nhãn sẵn | ✅ Đã chạy trên CPU local (02/12), nhưng **không dùng nữa**: Bảo dùng pre-label của Roboflow (mục 0). Zip vẫn ở Drive `datasets/gate_frames_v1_prelabeled.zip`; số thống kê vẫn dùng được cho báo cáo |
 | **Camera bị trôi** (phát hiện 02/12) | ✅ Đã xử lý bằng ORB + homography (`src/gatecount/stabilize.py`): 498/498 ứng viên khớp được, độ lệch nền giảm khoảng 60% (mục 4a) |
 | Lớp `person` | ❌ Chưa có trong model fine-tune |
-| Logic đếm qua vạch | ❌ Chưa viết |
+| Logic đếm qua vạch | ✅ `src/gatecount/counting.py` + giao diện `app/demo.py` (11/12); chờ đếm tay để đo sai số (bước I) |
 | Đếm tay ground truth | ❌ Chưa làm |
 | Video quay thêm giờ cao điểm | 🟡 **Quay ngày 07/12**, dùng làm val và test (mục 0, mục 8) |
 
@@ -515,7 +515,15 @@ Ký hiệu: 🖥 local (nhẹ), ☁ Colab, 👥 nhóm làm tay, 🎓 phục vụ
 - 🎓 Đây là bảng định lượng chính cho báo cáo. Nó trả lời: domain gap, tác dụng của fine-tune, ảnh hưởng của việc thêm lớp `person`.
 - Error analysis: trích các ca FP/FN trên tập test, phân theo nhóm lỗi (vật nhỏ ở xa, che khuất, cụm đông, nhầm lớp, người lái, ánh sáng). Ghi vào `docs/error_analysis.md`.
 
-### F. Logic đếm qua vạch (🖥, làm song song từ 03/12, không cần GPU)
+### F. Logic đếm qua vạch (🖥, làm song song từ 03/12, không cần GPU). ✅ Xong 11/12
+
+**Đã làm (11/12)** — chi tiết và bảng 17 tình huống: [`docs/demo_guide.md`](docs/demo_guide.md).
+- `src/gatecount/counting.py`: vạch là đoạn thẳng; điểm neo tâm cạnh đáy; dải trễ ±m ("vạch kép ảo"); xác nhận c frame; đoạn di chuyển phải cắt đoạn vạch; lượt chờ cho track < k frame. **Đếm theo lượt** (quay đầu = 1 VÀO + 1 RA, RÒNG 0, cờ `uturn`) thay cho "mỗi chiều một lần": các lượt của một track luôn xen kẽ nên rung không đếm lặp, và RÒNG = cách đếm theo đối tượng. Người trên xe / đi bộ theo tỉ lệ frame điểm neo nằm trong box xe.
+- `src/gatecount/analyzer.py` (DetectJob, CountJob, bù rung tổng quát: tham chiếu = frame vẽ vạch, keypoint ngoài các box, H mỗi 5 frame), `configs/models.yaml` + `src/gatecount/models.py` (mô tả model theo D3/D7/C8, ánh xạ lớp theo tên nên model COCO dùng được), `scripts/count_video.py` (CLI, `--config`, `--from-tracks`), `app/demo.py` (Gradio local, 2 tab).
+- Kiểm chứng v12 (30 s, exp06): vạch đặt chỗ dòng xe đi đều cho số **ổn định theo m, c** (xe máy RA 27–28) và 1 track quay đầu; vạch đặt chỗ hàng xe đứng chờ ở cổng dao động mạnh và 10 track quay đầu → **vị trí vạch quan trọng hơn tham số**. Đối chiếu `ObjectCounter`: xe máy khớp 28/1, người lệch ~10% (tâm box so với chân, ROI). Giao diện và CLI cùng `run_config.json` ra **trùng từng sự kiện**.
+- Tốc độ CPU: ~3–4 fps xử lý (x0.2–0.4 thời gian thực với stride 2–3).
+
+Kế hoạch gốc (giữ để đối chiếu):
 - Viết `src/gatecount/counting.py`:
   - Điểm neo là **tâm cạnh đáy box**. Đếm khi điểm đó **đổi phía** so với vạch, có phân biệt chiều vào và ra.
   - **Bỏ phiếu lớp theo cả track**, có trọng số theo conf.

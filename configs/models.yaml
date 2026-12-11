@@ -1,0 +1,137 @@
+# Danh sách model cho giao diện demo (app/demo.py) và scripts/count_video.py.
+#
+# Tên dữ liệu theo tòa nhà của trường:
+#   D3 = cổng trường (v1-v10, v12 góc cao)
+#   D7 = nhà giữ xe / lối giữ xe (v11 sáng, v15 chạng vạng, v16 tối đông)
+#   C8 = tầng hầm (v13, v14) — CHƯA model nào train trên C8, chỉ dùng làm test
+#
+# conf: ngưỡng chọn theo F1 trên tập VAL (không bao giờ trên test).
+#   exp06/exp07/exp02/B0 v8s: val gate_v2; exp03/04/05/B0 26s: val gate_v1.
+# test: mAP50-95 của person + motorbike, số model.val chính thức (docs/exp06_07_results.md,
+#   docs/newscene_zeroshot.md, docs/exp02_05_results.md). Ô trống = không chấm (ảnh đó đã nằm trong train/val).
+#
+# weights: đường dẫn tương đối gốc repo, hoặc tên model chuẩn (ultralytics tự tải).
+
+test_columns:
+  D3: "D3 cổng (v6+v9)"
+  D3_high: "D3 góc cao (v12)"
+  D7_day: "D7 sáng (v11)"
+  D7_dusk: "D7 chạng vạng (v15)"
+  D7_night: "D7 tối, đông (v16)"
+  C8: "C8 tầng hầm (v13+v14)"
+
+models:
+  - key: exp06
+    name: "exp06 · YOLOv8s · D3 + D7 (700 ảnh)"
+    default: true
+    weights: DL-traffic_kaggle_output-exp06-07/DL-traffic/runs/exp06_y8s_960_gatev2_coco/weights/best.pt
+    arch: YOLOv8s
+    init: COCO pretrained (fine-tune)
+    imgsz: 960
+    conf: 0.467
+    train_data: "480 ảnh D3 (cổng: v1-v4, v5 phút 0-7, v7, v8) + 220 ảnh D7 (nhà giữ xe: v11 sáng 90, v15 chạng vạng 130)"
+    val_data: "D3 (v5 phút 8-10, v10) + D7 tối đông (v16)"
+    unseen: "C8 tầng hầm, D3 góc cao (v12)"
+    test: {D3: 0.600, D3_high: 0.664, C8: 0.769}
+    note: >-
+      Model tốt nhất tổng thể, khuyên dùng. Hơn exp02 ở mọi cảnh test; báo nhầm nền (lá cọ, chậu cây,
+      thùng rác) ít hơn 2-5 lần. Điểm yếu: xe máy nhìn từ góc cao (v12) chưa cải thiện.
+
+  - key: exp07
+    name: "exp07 · YOLOv8s · D3 + D7 (480 ảnh, đối chứng)"
+    weights: DL-traffic_kaggle_output-exp06-07/DL-traffic/runs/exp07_y8s_960_gatev2ctrl480_coco/weights/best.pt
+    arch: YOLOv8s
+    init: COCO pretrained (fine-tune)
+    imgsz: 960
+    conf: 0.443
+    train_data: "480 ảnh = 260 ảnh D3 (lấy ngẫu nhiên theo video, seed 0) + 220 ảnh D7 giống exp06"
+    val_data: "giống exp06"
+    unseen: "C8 tầng hầm, D3 góc cao (v12)"
+    test: {D3: 0.580, D3_high: 0.647, C8: 0.734}
+    note: >-
+      Đối chứng "đa dạng hay số lượng": cùng số ảnh với exp02 nhưng đa dạng hơn. Giúp tầng hầm C8,
+      mất khoảng 0.01 ở cổng D3. Kém exp06 ở mọi cảnh.
+
+  - key: exp02
+    name: "exp02 · YOLOv8s · chỉ D3 (480 ảnh)"
+    weights: DL-traffic-kaggle-output-exp02-05/runs/exp02_y8s_960_gatev1_coco/weights/best.pt
+    arch: YOLOv8s
+    init: COCO pretrained (fine-tune)
+    imgsz: 960
+    conf: 0.383
+    train_data: "480 ảnh D3 (cổng: v1-v4, v5 phút 0-7, v7, v8)"
+    val_data: "D3 (v5 phút 8-10, v10)"
+    unseen: "D7 nhà giữ xe, C8 tầng hầm, D3 góc cao (v12)"
+    test: {D3: 0.590, D3_high: 0.654, D7_day: 0.471, D7_dusk: 0.537, D7_night: 0.500, C8: 0.707}
+    note: >-
+      Tốt ở cổng D3 và không rớt khi đổi góc máy (v12). Sang D7 rớt 0.05-0.12, báo nhầm vật tĩnh lạ thành
+      người (đếm dư người 27-33%), xe đạp nhìn ngang bị gọi là xe máy.
+
+  - key: exp03
+    name: "exp03 · YOLO26s · chỉ D3 (480 ảnh)"
+    weights: DL-traffic-kaggle-output-exp02-05/runs/exp03_y26s_960_gatev1_coco/weights/best.pt
+    arch: YOLO26s
+    init: COCO pretrained (fine-tune)
+    imgsz: 960
+    conf: 0.373
+    train_data: "giống exp02 (480 ảnh D3)"
+    val_data: "giống exp02"
+    unseen: "D7 nhà giữ xe, C8 tầng hầm, D3 góc cao (v12)"
+    test: {D3: 0.586, D3_high: 0.659, D7_day: 0.500, D7_dusk: 0.506, D7_night: 0.468, C8: 0.725}
+    note: >-
+      Như exp02 nhưng đổi kiến trúc sang YOLO26s (không NMS, head end-to-end). Gần như hòa exp02;
+      suy luận chậm hơn khoảng 20%.
+
+  - key: exp04
+    name: "exp04 · YOLOv8s · D3 · train từ đầu"
+    weights: DL-traffic-kaggle-output-exp02-05/runs/exp04_y8s_960_gatev1_scratch/weights/best.pt
+    arch: YOLOv8s
+    init: khởi tạo ngẫu nhiên (scratch)
+    imgsz: 960
+    conf: 0.391
+    train_data: "giống exp02 (480 ảnh D3)"
+    val_data: "giống exp02"
+    unseen: "D7, C8, D3 góc cao"
+    test: {D3: 0.522}
+    note: "Chỉ để so sánh: kém bản COCO khoảng 0.12 mAP50-95; mất nhiều nhất ở xe đạp (56% bị gọi là xe máy)."
+
+  - key: exp05
+    name: "exp05 · YOLO26s · D3 · train từ đầu"
+    weights: DL-traffic-kaggle-output-exp02-05/runs/exp05_y26s_960_gatev1_scratch/weights/best.pt
+    arch: YOLO26s
+    init: khởi tạo ngẫu nhiên (scratch)
+    imgsz: 960
+    conf: 0.309
+    train_data: "giống exp02 (480 ảnh D3)"
+    val_data: "giống exp02"
+    unseen: "D7, C8, D3 góc cao"
+    test: {D3: 0.496}
+    note: "Chỉ để so sánh: kém bản COCO khoảng 0.10 mAP50-95."
+
+  - key: b0_v8s
+    name: "B0 · YOLOv8s COCO gốc (không fine-tune)"
+    weights: yolov8s.pt
+    arch: YOLOv8s
+    init: COCO pretrained, không fine-tune
+    imgsz: 960
+    conf: 0.099
+    train_data: "COCO 2017 (80 lớp; chỉ dùng person, bicycle, motorcycle -> motorbike)"
+    val_data: "—"
+    unseen: "toàn bộ dữ liệu của trường"
+    test: {D3: 0.362, D3_high: 0.471, D7_day: 0.506, D7_dusk: 0.459, D7_night: 0.451, C8: 0.797}
+    note: >-
+      Mốc dưới. Kém hẳn ở cổng D3 (đông, tối, vật nhỏ) nhưng tốt ở C8 tầng hầm và nhận xe đạp ở D7 tốt hơn
+      các model fine-tune chỉ trên D3.
+
+  - key: b0_26s
+    name: "B0 · YOLO26s COCO gốc (không fine-tune)"
+    weights: yolo26s.pt
+    arch: YOLO26s
+    init: COCO pretrained, không fine-tune
+    imgsz: 960
+    conf: 0.070
+    train_data: "COCO 2017 (80 lớp; chỉ dùng person, bicycle, motorcycle -> motorbike)"
+    val_data: "—"
+    unseen: "toàn bộ dữ liệu của trường"
+    test: {D3: 0.372, D3_high: 0.505, D7_day: 0.534, D7_dusk: 0.506, D7_night: 0.490, C8: 0.821}
+    note: "Mốc dưới, kiến trúc YOLO26s. Tốt nhất ở D7 sáng và C8 tầng hầm trong các model zero-shot."

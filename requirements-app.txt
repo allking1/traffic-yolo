@@ -1,0 +1,4 @@
+# Chỉ cho giao diện demo local (app/demo.py). Không cần trên Colab / Kaggle.
+# Cài thêm sau requirements.txt:  pip install -r requirements-app.txt
+gradio==6.33.0
+pillow               # vẽ chữ có dấu tiếng Việt lên frame
