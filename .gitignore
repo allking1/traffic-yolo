@@ -42,3 +42,7 @@ DL-traffic_kaggle_output*/
 # Trong so cua nhom (tai tu Drive, xem weights/README.md); work/ov/ = model OpenVINO tu export
 weights/*
 !weights/README.md
+
+# Gói model bạn trong nhóm gửi (trọng số đã chép sang weights/)
+rf_detr/
+gui-teammate-frcnn/

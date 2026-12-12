@@ -26,6 +26,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 from gatecount.analyzer import CLASS_COLORS, RunConfig, _Job, draw_box, video_meta  # noqa: E402
+from gatecount.detectors import supports_openvino  # noqa: E402
 from gatecount.devices import resolve_device  # noqa: E402
 from gatecount.models import DEFAULT_REGISTRY, load_registry  # noqa: E402
 
@@ -59,11 +60,11 @@ def main(argv=None) -> int:
         return 1
     dev = resolve_device(a.device)
     backend, device = dev.backend, dev.device
-    if spec.framework != "ultralytics" and backend == "openvino":
+    if backend == "openvino" and not supports_openvino(spec.framework):
         backend, device = "torch", "cpu"
     cfg = RunConfig(**spec.run_fields(), conf=a.conf or spec.conf, imgsz=spec.imgsz, backend=backend, device=device)
     print(f"Model {spec.key} · framework {spec.framework} · {spec.path}")
-    print(f"Thiết bị: {dev.label}" + ("  -> chạy CPU (OpenVINO chỉ cho YOLO)" if backend != dev.backend else ""))
+    print(f"Thiết bị: {dev.label}" + (f"  -> chạy CPU ({spec.framework} không chạy được OpenVINO)" if backend != dev.backend else ""))
     t = time.time()
     probe = _Probe(cfg)
     model, cmap = probe.model, probe.cmap

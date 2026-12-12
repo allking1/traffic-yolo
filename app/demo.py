@@ -43,6 +43,7 @@ import pandas as pd  # noqa: E402
 from gatecount.analyzer import (CLASS_VI, CountJob, DetectJob, RunConfig, draw_line, draw_roi, preset_roi,  # noqa: E402
                                 read_frame, resize_w, video_meta)
 from gatecount.counting import GROUP_VI, GROUPS, Line  # noqa: E402
+from gatecount.detectors import supports_openvino  # noqa: E402
 from gatecount.devices import detect_devices, resolve_device, suggest  # noqa: E402
 from gatecount.models import ModelSpec, load_registry  # noqa: E402
 from gatecount.presets import (frames_for, load_presets, load_user, preset_for, save_user,  # noqa: E402
@@ -583,7 +584,7 @@ def build_cfg(st, v: dict, **extra) -> RunConfig:
     spec = resolve_spec(v["model"], v["custom"])
     dev = resolve_device(v["device"])
     backend, device = dev.backend, dev.device
-    if spec.framework != "ultralytics" and backend == "openvino":   # OpenVINO chỉ cho YOLO: model khác chạy CPU
+    if backend == "openvino" and not supports_openvino(spec.framework):   # OpenVINO: YOLO, RF-DETR; còn lại CPU
         backend, device = "torch", "cpu"
     roi = st["roi"] if len(st["roi"]) >= 3 else None
     return RunConfig(**spec.run_fields(), conf=float(v["conf"]), imgsz=int(v["imgsz"]),
@@ -775,7 +776,7 @@ class Throttle:
 
 # ====================================================================== chạy / tạm dừng / chạy tiếp (chung 2 tab)
 def run_device_label(cfg: RunConfig, v: dict) -> str:
-    """Thiết bị thật sự chạy: model ngoài ultralytics không dùng được OpenVINO nên chạy CPU."""
+    """Thiết bị thật sự chạy: model không dùng được OpenVINO (Faster R-CNN, custom) thì chạy CPU."""
     dev = resolve_device(v["device"])
     if dev.backend == "openvino" and cfg.backend != "openvino":
         return f"CPU (PyTorch · {cfg.framework} không chạy được OpenVINO)"
