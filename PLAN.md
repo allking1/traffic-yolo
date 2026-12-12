@@ -196,7 +196,8 @@ Bảo chốt ngày 06/12, sau khi thảo luận ưu nhược điểm:
 | **Camera bị trôi** (phát hiện 02/12) | ✅ Đã xử lý bằng ORB + homography (`src/gatecount/stabilize.py`): 498/498 ứng viên khớp được, độ lệch nền giảm khoảng 60% (mục 4a) |
 | Lớp `person` | ❌ Chưa có trong model fine-tune |
 | Logic đếm qua vạch | ✅ `src/gatecount/counting.py` + giao diện `app/demo.py` (11/12); chờ đếm tay để đo sai số (bước I) |
-| Đếm tay ground truth | ❌ Chưa làm |
+| Nhãn box (1 175 ảnh gate_v1/v2) | ✅ Nhóm đã kiểm tra tay toàn bộ (xác nhận 12/12). Dùng làm ground truth cho mAP và sai số đếm theo khung hình |
+| Đếm tay ground truth **số lượt qua vạch** | ❌ Chưa làm (cần đếm trên video liên tục, nhãn box rời ~1 frame/s không thay được) |
 | Video quay thêm giờ cao điểm | 🟡 **Quay ngày 07/12**, dùng làm val và test (mục 0, mục 8) |
 
 **Kết luận từ exp01** (chi tiết ở `docs/exp01_analysis.md`):

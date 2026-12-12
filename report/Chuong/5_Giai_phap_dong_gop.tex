@@ -1,0 +1,399 @@
+\documentclass[../main.tex]{subfiles}
+\begin{document}
+% ============================================================
+% CHƯƠNG 5: XÂY DỰNG HỆ THỐNG VÀ GIAO DIỆN
+% Nguồn (repo traffic-yolo): app/demo.py, src/gatecount/{analyzer,counting,detectors,
+% devices,models,presets,stabilize}.py, configs/*.yaml, docs/demo_guide.md,
+% docs/tracking_counting.md, docs/count_presets.md, docs/add_model.md, tests/.
+% ============================================================
+
+Chương này trình bày phần mềm mà nhóm xây dựng để đưa mô hình ở Chương~4 vào sử dụng: một giao diện web chạy trên máy cá nhân, nhận video, phát hiện và theo vết người và phương tiện, đếm lượt qua vạch theo từng chiều, rồi hiển thị và xuất kết quả. Phần thuật toán chính của chương là bộ đếm qua vạch do nhóm tự viết (Mục~\ref{section:5.3}); các mục còn lại mô tả kiến trúc, chức năng giao diện, cách tối ưu tốc độ trên máy không có GPU rời, và cách kiểm thử.
+
+% ============================================================
+\section{Yêu cầu và phạm vi}
+\label{section:5.1}
+
+Bảng~\ref{tab:requirements} đối chiếu các yêu cầu đặt ra ở Chương~2 với chức năng đã xây dựng. Giao diện chỉ chạy cục bộ trên máy người dùng: không có đường dẫn chia sẻ, video không rời khỏi máy. Đây là lựa chọn có chủ đích vì video quay cảnh sinh viên.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Đối chiếu yêu cầu với chức năng đã xây dựng}
+\label{tab:requirements}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.88\hsize\raggedright\arraybackslash}X|>{\hsize=1.84\hsize\raggedright\arraybackslash}X|>{\hsize=0.28\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Yêu cầu} & \textbf{Chức năng đã làm} & \textbf{Trạng thái} \\
+\hline
+Tải video, kiểm tra dữ liệu đầu vào & Chọn video trong thư mục \texttt{video/} hoặc kéo thả; hiển thị độ phân giải, fps, độ dài & Đã làm \\
+\hline
+Chọn mô hình phát hiện & Danh sách mô hình khai báo trong \texttt{configs/models.yaml}: exp02--exp07, B0, và mô hình ngoài YOLO (Faster R-CNN, RF-DETR, bộ chuyển đổi tự viết); thẻ mô tả dữ liệu train và điểm test của từng mô hình & Đã làm \\
+\hline
+Chọn thuật toán theo dõi & Cố định ByteTrack; lý do ở Mục~\ref{section:4.5} & Chưa cho chọn \\
+\hline
+Thiết lập vạch hoặc vùng đếm trên video & Click 2 điểm để tạo vạch, click nhiều điểm để vẽ ROI; video đã khảo sát có sẵn vạch và tham số gợi ý & Đã làm \\
+\hline
+Phát hiện, phân loại, theo dõi ba nhóm đối tượng & YOLO (hoặc mô hình khác) + ByteTrack; tách thêm người đi bộ và người trên xe & Đã làm \\
+\hline
+Thống kê lượt theo nhóm và hướng & VÀO, RA, RÒNG cho 4 nhóm; nhật ký từng lượt; biểu đồ cộng dồn theo thời gian & Đã làm \\
+\hline
+Hiển thị video xử lý và kết quả & Khung hình trực tiếp có hộp, ID, vết, vạch; video kết quả H.264 phát lại sau khi xong & Đã làm \\
+\hline
+Xuất dữ liệu CSV hoặc Excel & Xuất CSV (lượt, bảng tổng, theo phút, quỹ đạo, cấu hình lần chạy); chưa xuất Excel & Một phần \\
+\hline
+\end{tabularx}
+\end{table}
+
+% ============================================================
+\section{Kiến trúc hệ thống}
+\label{section:5.2}
+
+Hệ thống được tách thành các tầng độc lập (Hình~\ref{fig:architecture}). Mỗi tầng chỉ nhận đầu ra của tầng trước theo một định dạng cố định, nên có thể thay một tầng mà không sửa các tầng khác. Ví dụ, mọi bộ phát hiện chỉ cần trả về danh sách hộp gồm tọa độ, độ tin cậy và lớp; tracker, bộ đếm và giao diện giữ nguyên khi đổi từ YOLO sang Faster R-CNN.
+
+\begin{figure}[htbp]
+\centering
+\begin{adjustbox}{max width=\textwidth}
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum height=0.9cm, inner sep=4pt},
+  cfg/.style={draw, dashed, align=center, font=\scriptsize, inner sep=3pt},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+\node[box, fill=blue!8, minimum width=13.6cm] (ui) {\textbf{Giao diện Gradio} (\texttt{app/demo.py}): chọn mô hình, video, vẽ vạch và ROI; tab Mật độ, Lưu lượng; tạm dừng, chạy tiếp};
+\node[box, below=0.55cm of ui.south west, anchor=north west, minimum width=2.3cm] (vid) {Đọc video\\lấy mẫu theo\\\texttt{stride}};
+\node[box, right=0.25cm of vid, minimum width=2.3cm] (stab) {Bù rung\\ORB + RANSAC\\(\texttt{stabilize.py})};
+\node[box, right=0.25cm of stab, minimum width=2.4cm, fill=orange!10] (det) {Bộ phát hiện\\YOLO / Faster R-CNN\\/ RF-DETR};
+\node[box, right=0.25cm of det, minimum width=2.1cm] (trk) {ByteTrack\\(riêng mỗi\\lần chạy)};
+\node[box, right=0.25cm of trk, minimum width=2.6cm, fill=green!10] (cnt) {Bộ đếm qua vạch\\\texttt{LineCounter}\\(\texttt{counting.py})};
+\draw[arr] (vid) -- (stab);
+\draw[arr] (stab) -- (det);
+\draw[arr] (det) -- (trk);
+\draw[arr] (trk) -- (cnt);
+\node[box, below=0.7cm of cnt.south east, anchor=north east, text width=7.4cm, fill=gray!8] (out) {Kết quả: khung hình có chú thích, video H.264, \texttt{events.csv}, \texttt{counts.csv}, \texttt{summary\_per\_minute.csv}, \texttt{tracks.csv}, \texttt{run\_config.json}};
+\draw[arr] (cnt.south) -- (cnt.south |- out.north);
+\draw[arr] (det.south) -- (det.south |- out.north);
+\node[cfg, below=0.7cm of vid.south west, anchor=north west, text width=4.6cm] (conf) {Cấu hình: \texttt{models.yaml}, \texttt{count\_presets.yaml}, \texttt{videos.yaml}, \texttt{roi/}};
+\node[cfg, below=0.3cm of out, text width=7.2cm] (cli) {CLI \texttt{scripts/count\_video.py} dùng chung \texttt{analyzer.CountJob}: cùng \texttt{run\_config.json} cho cùng kết quả; \texttt{-{}-from-tracks} đếm lại không cần chạy mô hình};
+\draw[arr, dashed] (conf.north -| stab) -- (stab.south);
+\draw[arr] (ui.south -| det) -- (det.north);
+\end{tikzpicture}
+\end{adjustbox}
+\caption{Kiến trúc hệ thống}
+\label{fig:architecture}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Các mô-đun chính và công nghệ sử dụng}
+\label{tab:modules}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.82\hsize\raggedright\arraybackslash}X|>{\hsize=1.56\hsize\raggedright\arraybackslash}X|>{\hsize=0.62\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Mô-đun} & \textbf{Vai trò} & \textbf{Công nghệ} \\
+\hline
+\texttt{app/demo.py} & Giao diện web, điều khiển chạy, tạm dừng, chạy tiếp, lưu cấu hình & Gradio 6.33 \\
+\hline
+\texttt{gatecount/\allowbreak{}analyzer.py} & Chạy mô hình trên video (\texttt{DetectJob}, \texttt{CountJob}), vẽ, ghi video và CSV & OpenCV, imageio-ffmpeg \\
+\hline
+\texttt{gatecount/\allowbreak{}counting.py} & Bộ đếm qua vạch, không phụ thuộc mô hình hay giao diện & NumPy \\
+\hline
+\texttt{gatecount/\allowbreak{}detectors.py} & Bọc Faster R-CNN, RF-DETR và framework khác về cùng định dạng hộp & PyTorch, TorchVision, \texttt{rfdetr} \\
+\hline
+\texttt{gatecount/\allowbreak{}devices.py} & Tự chọn thiết bị nhanh nhất; chuyển YOLO sang OpenVINO & PyTorch, OpenVINO \\
+\hline
+\texttt{gatecount/\allowbreak{}stabilize.py} & Ước lượng homography giữa khung hình hiện tại và khung hình tham chiếu & OpenCV (ORB, RANSAC) \\
+\hline
+\texttt{gatecount/\allowbreak{}models.py}, \texttt{presets.py} & Đọc danh sách mô hình và cấu hình gợi ý của từng video & PyYAML \\
+\hline
+\end{tabularx}
+\end{table}
+
+% ============================================================
+\section{Thiết kế bộ đếm qua vạch}
+\label{section:5.3}
+
+\subsection{Tách theo vết và đếm thành hai lớp}
+
+ByteTrack (Mục~\ref{section:3.3.2}) chỉ trả lời câu hỏi ``hộp ở khung hình này và hộp ở khung hình trước có phải cùng một đối tượng không''. Quyết định một đối tượng đã qua vạch hay chưa, theo chiều nào, thuộc về bộ đếm do nhóm tự viết. Tách hai lớp có hai lợi ích. Thứ nhất, đổi tracker không phải sửa logic đếm. Thứ hai, quỹ đạo được lưu lại (\texttt{tracks.csv}), nên có thể đếm lại trong vài giây với vạch hoặc tham số khác mà không chạy lại mô hình. Việc chọn vạch gợi ý cho 16 video (Mục~\ref{section:5.4}) và giao diện tạm dừng, chạy tiếp (Mục~\ref{section:5.5}) đều dựa vào điểm này.
+
+\textbf{Cấu hình ByteTrack}~\cite{zhang2022bytetrack}. Mô hình phát hiện chạy với ngưỡng conf 0,1, vì tầng ghép thứ hai của ByteTrack cần cả hộp conf thấp: một xe bị che một nửa thường chỉ được conf khoảng 0,15, và chính những hộp này giữ cho track không bị đứt. Ngưỡng ghép tầng một và ngưỡng mở track mới lấy theo ngưỡng conf của mô hình (chọn theo F1 trên val, 0,467 với exp06). Track mất dấu được giữ 60 bước xử lý (6 giây ở 10 bước/giây) trước khi xóa, gấp đôi mặc định, vì cổng trường bị che nhiều.
+
+\subsection{Điểm neo, khoảng cách có dấu và dải trễ}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{fig5_2_counting_logic.jpg}
+\caption{Các điều kiện của một lượt VÀO qua vạch}
+\label{fig:counting_logic}
+\end{figure}
+
+\textbf{Điểm neo} $A$ là tâm cạnh đáy hộp, tức chỗ bánh xe hoặc bàn chân chạm đất. Vạch được vẽ trên mặt đường, nên so điểm chạm đất với vạch mới đúng hình học. Ở góc quay cao, tâm hộp của một người đứng lệch xa khỏi chân: hai người đứng cùng một chỗ, một cao một thấp, có thể có tâm hộp ở hai phía khác nhau của vạch.
+
+\textbf{Vạch} là đoạn thẳng $P_1P_2$, không phải đường thẳng vô hạn, nên vật đi vòng qua đầu mút không bị đếm. Khoảng cách có dấu từ điểm neo tới vạch là
+\[
+d = \frac{(P_2 - P_1) \times (A - P_1)}{\lVert P_2 - P_1 \rVert},
+\]
+với $\times$ là tích có hướng trong mặt phẳng. $d > 0$ là phía VÀO (bên phải khi nhìn theo hướng $P_1 \to P_2$, đúng chiều mũi tên vàng trên giao diện), $d < 0$ là phía RA.
+
+\textbf{Dải trễ} $\pm m$ (mặc định 1\% chiều cao ảnh, khoảng 11~px với video 1080p) biến vạch thành một ``vạch kép ảo''. Phía của điểm neo được rút gọn thành $s = +1$ nếu $d > m$, $s = -1$ nếu $d < -m$, và $s = 0$ nếu $|d| \le m$ (chưa rõ phía). Một người đứng ngay trên vạch có hộp rung vài pixel mỗi khung hình; không có dải trễ, người đó sẽ bị đếm VÀO, RA liên tục.
+
+\textbf{Bù rung.} Trước khi tính $d$, điểm neo được đưa về hệ tọa độ của khung hình dùng để vẽ vạch qua homography $H$ (Mục~\ref{section:4.1.4}). Điểm đặc trưng ORB chỉ được lấy ngoài các hộp phát hiện, vì người và xe đang đi không phải nền tĩnh; nhờ vậy cách làm dùng được cho mọi video mà không cần vẽ trước vùng nền. Vạch và ROI được chiếu ngược ra khung hình hiện tại qua $H^{-1}$ để vẽ, nên chúng nhìn như bám theo cổng.
+
+\subsection{Bốn điều kiện của một lượt}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Bốn điều kiện để tính một lượt}
+\label{tab:count_conditions}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.18\hsize\centering\arraybackslash}X|>{\hsize=1.81\hsize\raggedright\arraybackslash}X|>{\hsize=1.01\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{\#} & \textbf{Điều kiện} & \textbf{Chống lỗi gì} \\
+\hline
+1 & Điểm neo đi hết qua dải trễ: từ $|d| > m$ ở một phía sang $|d| > m$ ở phía kia & Hộp rung qua lại ngay trên vạch \\
+\hline
+2 & Điểm neo ở phía mới đủ $c$ khung hình liên tiếp (khung hình nằm trong dải không làm mất số đếm; quay về phía cũ thì đếm lại từ 0) & Hộp nhảy một khung hình do bị che hoặc dính vào hộp khác \\
+\hline
+3 & Đoạn nối điểm cuối ở phía cũ với điểm đầu ở phía mới cắt đoạn vạch $P_1P_2$ & Vật đi vòng qua đầu mút vạch \\
+\hline
+4 & Track đã được thấy tổng cộng ít nhất $k$ khung hình; chưa đủ thì lượt ở trạng thái chờ, được đếm khi track đủ $k$, bị hủy nếu track biến mất trước & Track rác: hộp nhận nhầm chớp vài khung hình rồi tắt \\
+\hline
+\end{tabularx}
+\end{table}
+
+Mỗi track giữ một máy trạng thái nhỏ: phía đã xác nhận gần nhất, điểm neo cuối cùng ở phía đó, số khung hình liên tiếp ở phía ngược lại, số khung hình đã được thấy, và tổng conf theo từng lớp. Ba quy tắc phụ đi kèm:
+
+\begin{itemize}
+\item \textbf{Phía lúc track mới xuất hiện không bao giờ là một lượt.} Một xe được gán ID mới khi đã ở bên trong (ví dụ do đổi ID) không bị đếm VÀO.
+\item \textbf{Các lượt của một track luôn xen kẽ} VÀO, RA, VÀO\ldots{} vì sau mỗi lượt, phía hiện tại lật lại. Một xe không thể bị đếm VÀO hai lần liền.
+\item \textbf{Một lượt chờ VÀO rồi một lượt chờ RA} (track còn non đã đi qua rồi đi lại) thì cả hai bị hủy, vì gần như chắc chắn đó là nhiễu.
+\end{itemize}
+
+\textbf{Tham số tính theo giây.} $k$ và $c$ đo bằng số khung hình đã xử lý, nên ý nghĩa thời gian phụ thuộc \texttt{stride}: $c = 2$ ở stride 3 (video 30~fps) là 0,2~giây, nhưng ở stride 1 chỉ còn 0,067~giây. Vì vậy cấu hình gợi ý lưu $k$, $c$ theo giây, và giao diện tự quy đổi ra số khung hình khi đổi stride. Nếu stride đổi giữa chừng (tạm dừng rồi chạy tiếp), mỗi khung hình đã xử lý được tính theo trọng số bằng stride của nó chia stride hiện tại, để $k$ và $c$ giữ đúng số giây trên cả video.
+
+\subsection{Phân nhóm đối tượng}
+
+\textbf{Bỏ phiếu lớp theo cả track.} Lớp của một track là lớp có tổng conf lớn nhất qua mọi khung hình. Một xe ở xa bị gọi là xe đạp vài khung hình, đến gần được gọi là xe máy, vẫn được tính là xe máy. Đây cũng là cách hệ thống xử lý ``vật lúc đầu nhỏ và mờ, vài khung hình sau mới rõ''.
+
+\textbf{Người đi bộ và người trên xe.} Theo quy ước COCO, người lái có hộp \textit{person} riêng. Ở mỗi khung hình, một hộp \textit{person} được coi là ``trên xe'' nếu điểm neo của nó nằm trong một hộp xe máy hoặc xe đạp đã nới thêm 15\%. Track \textit{person} có hơn 50\% số khung hình ``trên xe'' thuộc nhóm người trên xe, còn lại là người đi bộ. Như vậy hệ thống có bốn nhóm: xe máy, xe đạp, người trên xe, người đi bộ; một xe máy chở hai người qua vạch cho 1 lượt xe máy và 2 lượt người trên xe.
+
+\subsection{Đếm theo lượt}
+
+Mỗi lần một track qua vạch theo đủ bốn điều kiện là một \textbf{lượt}. Một xe đi vào rồi quay ra tạo 2 lượt: 1 VÀO và 1 RA. Cách này khớp với cách người đếm tay (thấy xe qua vạch lần nào ghi lần đó) và với ý nghĩa của lưu lượng. Số ròng không bị ảnh hưởng: với mọi track, RÒNG = (phía cuối $-$ phía lúc xuất hiện) / 2, nên luôn bằng kết quả của cách ``đếm theo đối tượng''. Một bài kiểm thử xác nhận bất biến này trên 200 quỹ đạo ngẫu nhiên.
+
+Bảng~\ref{tab:count_cases} tóm tắt cách bộ đếm xử lý các tình huống điển hình; mỗi dòng có một bài kiểm thử riêng (Mục~\ref{section:5.8}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Một số tình huống kiểm thử của bộ đếm}
+\label{tab:count_cases}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.03\hsize\raggedright\arraybackslash}X|>{\hsize=0.57\hsize\raggedright\arraybackslash}X|>{\hsize=1.40\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Tình huống} & \textbf{Kết quả} & \textbf{Cơ chế} \\
+\hline
+Vào qua vạch rồi đi ra khỏi khung hình & +1 VÀO & Ra khỏi khung hình không phải qua vạch \\
+\hline
+Vào rồi quay đầu đi ra & +1 VÀO, +1 RA, ròng 0 & Mỗi lần qua hết dải và đủ $c$ là một lượt \\
+\hline
+Thò qua vạch 1 khung hình rồi rút lại & Không đếm & Chưa đủ $c$ khung hình xác nhận \\
+\hline
+Đứng trên vạch, hộp rung & Không đếm & Điểm neo nằm trong dải, $s = 0$ \\
+\hline
+Đi vòng qua ngoài đầu mút vạch & Không đếm & Kiểm tra hai đoạn thẳng cắt nhau \\
+\hline
+Đổi ID sau khi đã qua vạch & Đếm 1 lần, không đếm đôi & ID mới sinh ở bên trong \\
+\hline
+Đổi ID đúng lúc qua vạch & Sót 1 lượt & Giới hạn đã biết; giảm bằng \texttt{track\_buffer} 60 và đặt vạch ở chỗ thoáng \\
+\hline
+Bị che vài khung hình, hiện lại ở phía kia, cùng ID & Đếm & Nối điểm trước khi bị che với điểm mới \\
+\hline
+Stride lớn, vật nhảy qua cả dải trong một bước & Đếm & Chỉ so phía, không cần khung hình nằm trong dải \\
+\hline
+Camera trôi & Đếm đúng & Điểm neo được đưa về hệ tham chiếu \\
+\hline
+Người ngồi trên xe máy qua vạch & +1 xe máy, +1 người trên xe & Điểm neo của người nằm trong hộp xe \\
+\hline
+\end{tabularx}
+\end{table}
+
+% ============================================================
+\section{Chọn vạch và tham số gợi ý}
+\label{section:5.4}
+
+Vị trí vạch ảnh hưởng tới số đếm nhiều hơn các tham số (Bảng~\ref{tab:line_position}), nhưng người dùng khó biết đặt vạch ở đâu là tốt. Nhóm viết công cụ \texttt{tune\_line.py} chọn sẵn vạch và tham số cho từng video đã khảo sát:
+
+\begin{enumerate}
+\item Track 180 giây đầu video bằng exp06 (khoảng 10 khung hình xử lý mỗi giây, có bù rung và ROI), lưu điểm chân của mọi track.
+\item Từ một vạch mồi đặt tay ngang lối đi chính, sinh 25 vạch ứng viên bằng cách dời song song 0, $\pm4$, $\pm8\%$ chiều cao ảnh và xoay 0, $\pm5$, $\pm10^\circ$.
+\item Chấm mỗi vạch bằng số lượt ``sạch'' = số lượt $- 2\times$ số track quay đầu $- 0{,}5\times$ số track đứt gần vạch, lấy giá trị nhỏ nhất qua ba bề rộng dải trễ để loại vạch có số đếm phụ thuộc nhiều vào $m$. Track quay đầu ở cổng gần như luôn là hộp rung hoặc người đứng chờ trên vạch; track đứt gần vạch là chỗ tracker mất dấu.
+\item Với vạch tốt nhất, quét $c \in \{0{,}2; 0{,}3; 0{,}5\}$ giây và $m$ từ 0,5\% đến 3\% chiều cao, chọn ô có $c$, $m$ lớn nhất trong vùng mà số lượt sạch kém ô tốt nhất không quá 3\%. Cuối cùng chọn $k$ lớn nhất còn giữ ít nhất 98\% số lượt.
+\end{enumerate}
+
+Đây là tiêu chí thay thế khi chưa có số đếm tay; khi có số đếm tay, cùng công cụ sẽ chấm lại bằng sai số đếm. Kết quả cho 16 video được lưu trong \texttt{configs/count\_presets.yaml}; giao diện đánh dấu các video này bằng dấu sao và tự nạp vạch, ROI, $k$, $c$, $m$ khi người dùng chọn.
+
+% ============================================================
+\section{Giao diện và chức năng}
+\label{section:5.5}
+
+\subsection{Luồng sử dụng}
+
+Giao diện được viết bằng Gradio~\cite{abid2019gradio} và mở trong trình duyệt tại \url{http://127.0.0.1:7860}. Người dùng đi theo bốn bước ở cột trái: (1) chọn mô hình, xem thẻ mô tả dữ liệu train và điểm test của mô hình; (2) chọn hoặc kéo thả video; (3) chọn thiết bị chạy (mặc định ``Tự động'') và áp dụng cấu hình gợi ý cho máy; (4) chọn một tab ở bên phải để vẽ vạch hoặc chạy.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig5_3_gui_draw.jpg}
+\caption{Tab Vẽ vạch với video v12}
+\label{fig:gui_draw}
+\end{figure}
+
+Hai tab chạy đo hai đại lượng khác nhau:
+\begin{itemize}
+\item \textbf{Mật độ}: bao nhiêu vật \emph{đang có} trong khung hình. Không cần tracker; một người đứng yên mười giây được đếm ở mọi khung hình trong mười giây đó.
+\item \textbf{Lưu lượng}: bao nhiêu vật \emph{đi qua} vạch trong một khoảng thời gian. Dùng ByteTrack và bộ đếm; một xe xuất hiện ở 50 khung hình vẫn chỉ là một lượt.
+\end{itemize}
+Ghép hai đại lượng cho biết tình trạng giao thông: đông mà lưu lượng thấp là ùn tắc, đông mà lưu lượng cao là đông nhưng vẫn thông (Mục~\ref{section:4.7}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\textwidth]{fig5_4_gui_flow.jpg}
+\caption{Tab Lưu lượng khi đang tạm dừng (v12, exp06, OpenVINO)}
+\label{fig:gui_flow}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\textwidth]{fig5_5_gui_tables.jpg}
+\caption{Bảng số đếm, nhật ký lượt và biểu đồ cộng dồn}
+\label{fig:gui_tables}
+\end{figure}
+
+\subsection{Các số hiển thị}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Các đại lượng trên tab Lưu lượng}
+\label{tab:gui_numbers}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.46\hsize\raggedright\arraybackslash}X|>{\hsize=1.54\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Đại lượng} & \textbf{Ý nghĩa} \\
+\hline
+VÀO / RA & Số lượt qua vạch theo chiều mũi tên / ngược chiều \\
+\hline
+RÒNG & VÀO $-$ RA: số đối tượng ở phía VÀO tăng thêm trong đoạn video \\
+\hline
+Tổng lượt qua vạch & VÀO + RA của cả bốn nhóm (một xe máy có người lái tính 2 lượt: 1 xe, 1 người) \\
+\hline
+Track quay đầu & Số track có cả lượt VÀO lẫn RA. Con số lớn thường cho thấy vạch đặt ở chỗ người hoặc xe đứng chờ, rẽ \\
+\hline
+Nhật ký & Thời điểm của khung hình đầu tiên ở phía mới (lúc thật sự qua vạch, không phải lúc được xác nhận sau $c$ khung hình) \\
+\hline
+Dòng trạng thái & fps xử lý, tỷ lệ so với thời gian thực, thời gian từng công đoạn (đọc, bù rung, mô hình, vẽ, ghi video): công đoạn lớn nhất là nguyên nhân chậm \\
+\hline
+\end{tabularx}
+\end{table}
+
+Lượt chờ và lượt bị hủy không hiện trên giao diện, nhưng được ghi trong \texttt{events.csv} (cột trạng thái \texttt{counted}, \texttt{pending}, \texttt{cancelled}) để phân tích lỗi. Mỗi lần chạy ghi đủ cấu hình vào \texttt{run\_config.json}; CLI \texttt{count\_video.py} chạy lại từ file này cho ra đúng từng sự kiện như giao diện.
+
+\subsection{Tạm dừng, chạy tiếp và đổi tham số khi đang chạy}
+
+Mỗi tab có bốn nút: Chạy, Tạm dừng, Chạy tiếp, Kết thúc. Tạm dừng giữ nguyên vị trí trong video, tracker (ID các xe), bộ đếm và video kết quả đang ghi. Người dùng có thể đổi tham số trong lúc tạm dừng; mỗi ô được áp dụng theo một trong bốn cách, tùy nó ảnh hưởng tới phần nào của pipeline (Bảng~\ref{tab:resume_rules}). Các thay đổi được ghi vào \texttt{run\_config.json} kèm khung hình bắt đầu áp dụng.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Cách áp dụng tham số khi đổi trong lúc chạy}
+\label{tab:resume_rules}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.60\hsize\raggedright\arraybackslash}X|>{\hsize=1.00\hsize\raggedright\arraybackslash}X|>{\hsize=1.40\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Cách áp dụng} & \textbf{Tham số} & \textbf{Lý do} \\
+\hline
+Ngay lập tức & Số ảnh hiển thị mỗi giây, phát đúng tốc độ, hiện ID/vết/conf & Chỉ đổi phần xem, không đổi kết quả \\
+\hline
+Đếm lại từ đầu & $k$, $c$, $m$, vạch, ROI (tab Lưu lượng) & Tracker không phụ thuộc các tham số này; đếm lại từ quỹ đạo trong bộ nhớ mất vài giây, kết quả giống hệt chạy lại từ đầu \\
+\hline
+Từ chỗ dừng & Mô hình, thiết bị, \texttt{imgsz}, stride, conf, bù rung & Phần đã chạy giữ kết quả cũ; tracker giữ nguyên nên xe không bị đổi ID khi đổi mô hình \\
+\hline
+Chỉ khi chạy lại & Thời điểm bắt đầu, khung hình vẽ (mốc bù rung) & Đổi chúng làm phần đã chạy mất ý nghĩa \\
+\hline
+\end{tabularx}
+\end{table}
+
+Ngoài ra, người dùng có thể lưu toàn bộ cấu hình của một video (các ô, vạch, ROI) để lần sau tự nạp lại, hoặc khôi phục cấu hình gợi ý.
+
+% ============================================================
+\section{Tối ưu hiệu năng}
+\label{section:5.6}
+
+Khi chạy mô hình PyTorch trên CPU laptop, giao diện chỉ đạt khoảng 4 khung hình mỗi giây, chậm hơn video 3--4 lần và trông giật. Đo từng công đoạn cho thấy nút thắt là mô hình, chiếm phần lớn thời gian mỗi khung hình (Bảng~\ref{tab:performance_pipeline}). Nhóm tối ưu theo các hướng sau:
+
+\begin{itemize}
+\item \textbf{Tự chọn thiết bị} theo thứ tự GPU NVIDIA, GPU Apple, GPU tích hợp Intel qua OpenVINO~\cite{openvino_docs}, rồi CPU. Trên GPU Intel Arc tích hợp, mô hình OpenVINO mất 32~ms mỗi khung hình so với 137~ms trên CPU, mAP gần như không đổi (0,5202 so với 0,5207). Cả pipeline đạt khoảng 11 khung hình mỗi giây (Bảng~\ref{tab:performance_pipeline}).
+\item \textbf{Bù rung thưa}: homography được tính mỗi 10 khung hình xử lý và dùng lại cho các khung hình ở giữa, vì camera trôi chậm còn một lần ORB + RANSAC~\cite{rublee2011orb,fischler1981ransac} tốn khoảng 140~ms. Nhóm đã thử giảm ảnh xuống 640~px và 3.000 điểm để nhanh hơn, nhưng chỉ ghép được 15/60 khung hình của v12 (so với 60/60 ở 960~px và 5.000 điểm), nên giữ cấu hình cũ.
+\item \textbf{Giảm tải hiển thị}: vẽ trên ảnh đã thu nhỏ; giới hạn số ảnh gửi lên trình duyệt mỗi giây (mô hình vẫn xử lý đủ mọi khung hình); tùy chọn phát đúng tốc độ video.
+\item \textbf{Video kết quả H.264} qua imageio-ffmpeg để trình duyệt phát lại mượt sau khi xong.
+\item \textbf{Cấu hình gợi ý theo thiết bị}: mỗi loại máy có \texttt{imgsz}, stride và số ảnh hiển thị đề xuất (ví dụ GPU Intel: 960~px, stride 3 với video 30~fps), $k$ và $c$ tự quy đổi theo stride.
+\end{itemize}
+
+Hệ thống không dùng trực tiếp hàm \texttt{model.track} của ultralytics. Hàm này giữ tracker bên trong đối tượng mô hình, mà mô hình được dùng chung giữa các lần chạy và giữa hai tab, nên chạy tab này sẽ làm tracker của tab kia bị tạo lại và mất hết ID. Thay vào đó, hệ thống tạo một BYTETracker riêng cho mỗi lần chạy, gọi \texttt{predict} rồi \texttt{tracker.update} đúng như \texttt{model.track} làm bên trong, và khóa mỗi lần suy luận để hai tab không gọi mô hình cùng lúc.
+
+% ============================================================
+\section{Mở rộng sang bộ phát hiện khác}
+\label{section:5.7}
+
+Để so sánh công bằng với các nhánh ngoài YOLO, giao diện cho phép nạp mô hình khác chỉ bằng cách khai báo trong \texttt{configs/models.yaml}. \texttt{detectors.py} bọc từng framework về cùng một định dạng đầu ra (hộp theo pixel ảnh gốc, conf, lớp); tracker, bộ đếm, vạch, $k$, $c$, $m$ giữ nguyên, nên khác biệt về số đếm chỉ đến từ bộ phát hiện.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Các loại bộ phát hiện được hỗ trợ}
+\label{tab:detectors}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.65\hsize\raggedright\arraybackslash}X|>{\hsize=1.55\hsize\raggedright\arraybackslash}X|>{\hsize=0.80\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Framework} & \textbf{Dùng cho} & \textbf{Ghi chú} \\
+\hline
+ultralytics & YOLO (mọi phiên bản) & Hỗ trợ OpenVINO \\
+\hline
+\texttt{torchvision} & Faster R-CNN, RetinaNet, FCOS của TorchVision & Nạp \texttt{state\_dict} \\
+\hline
+\texttt{rfdetr} & RF-DETR & Cần cài gói \texttt{rfdetr} \\
+\hline
+\texttt{custom} & Framework khác (detectron2, mmdetection\ldots), viết một lớp nhỏ có hàm \texttt{predict} & Bộ chuyển đổi tự viết \\
+\hline
+\end{tabularx}
+\end{table}
+
+Ba điểm dễ sai khi thêm mô hình đã được đưa vào công cụ kiểm tra \texttt{check\_model.py}: ánh xạ lớp phải theo tên chứ không theo chỉ số (Roboflow xuất lớp theo thứ tự chữ cái, trọng số COCO theo thứ tự riêng; ghép theo chỉ số sẽ khiến xe máy bị đếm thành xe đạp mà chương trình vẫn chạy bình thường); mỗi kiến trúc phải dùng ngưỡng conf của chính nó (Bảng~\ref{tab:operating_conf}); và mô hình phải theo quy ước COCO về người lái, nếu không nhóm ``người trên xe'' luôn bằng 0.
+
+% ============================================================
+\section{Kiểm thử}
+\label{section:5.8}
+
+Dự án có 203 bài kiểm thử tự động (pytest), chạy trên CPU trong khoảng 20 giây. Các bài quan trọng cho tính đúng của số đếm:
+
+\begin{itemize}
+\item \textbf{17 tình huống của bộ đếm}, mỗi tình huống một bài (Bảng~\ref{tab:count_cases}).
+\item \textbf{Bất biến số ròng}: trên 200 quỹ đạo ngẫu nhiên, RÒNG luôn bằng (phía cuối $-$ phía lúc xuất hiện) / 2.
+\item \textbf{Tracker riêng tương đương \texttt{model.track}}: trên 60 khung hình của v12 (100--130 đối tượng mỗi khung hình), ID, hộp và conf trùng khớp 100\%.
+\item \textbf{Giao diện và CLI cho cùng kết quả}: cùng \texttt{run\_config.json} cho ra trùng từng sự kiện.
+\item \textbf{Đổi stride giữa chừng}: đếm lại với trọng số bước cho cùng số đếm ở đoạn đã chạy.
+\item \textbf{Bộ chuyển đổi mô hình}: nạp được Faster R-CNN, RF-DETR và bộ chuyển đổi tự viết, ánh xạ lớp đúng theo tên.
+\item \textbf{Cấu hình thí nghiệm}: các config exp02--exp07 chỉ khác nhau ở trường được phép đổi (Mục~\ref{section:4.2}).
+\end{itemize}
+
+Ngoài kiểm thử tự động, bộ đếm được đối chiếu với \texttt{ObjectCounter} của ultralytics trên v12: số xe máy khớp tuyệt đối, số người lệch khoảng 10\% do khác điểm neo và do lọc ROI (Mục~\ref{section:4.5}).
+
+% ============================================================
+\section{Kết luận chương}
+\label{section:5.9}
+
+Nhóm đã xây dựng một hệ thống hoàn chỉnh từ video đến số liệu lưu lượng: giao diện web chạy cục bộ, đếm lượt qua vạch theo bốn nhóm và hai chiều, theo kịp thời gian thực trên laptop có GPU tích hợp nhờ OpenVINO, và cho phép thay bộ phát hiện để so sánh công bằng. Bộ đếm do nhóm tự viết chống được hộp rung, track rác, vật đi vòng qua đầu vạch và camera trôi, và được kiểm thử trên 17 tình huống.
+
+Các hạn chế đã biết:
+\begin{itemize}
+\item Đổi ID đúng lúc đối tượng qua vạch thì sót một lượt; đây là lỗi nguy hiểm nhất của bộ đếm, chỉ giảm được bằng cách giữ track lâu hơn và đặt vạch ở chỗ thoáng.
+\item Người dắt xe đạp có thể bị xếp vào nhóm ``người trên xe''.
+\item Tracker cố định là ByteTrack, chưa cho chọn tracker khác trên giao diện.
+\item Chưa xuất Excel; giao diện chỉ chạy trên một máy, chưa nhận luồng camera trực tiếp.
+\item Vạch và tham số gợi ý được chọn bằng tiêu chí thay thế, chưa chấm bằng sai số so với đếm tay.
+\end{itemize}
+
+\end{document}

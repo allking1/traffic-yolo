@@ -1,6 +1,6 @@
 # traffic-yolo
 
-Phát hiện, theo vết và đếm người và phương tiện qua cổng trường bằng YOLO và ByteTrack. Đây là bài tập lớn môn Deep Learning ở HCMUS.
+Phát hiện, theo vết và đếm người và phương tiện qua cổng trường bằng YOLO và ByteTrack. Đây là bài tập lớn môn IT4653 Học sâu và ứng dụng ở Đại học Bách khoa Hà Nội (HUST).
 
 - Bối cảnh và các quyết định kỹ thuật: [CLAUDE.md](CLAUDE.md)
 - Kế hoạch: [PLAN.md](PLAN.md)

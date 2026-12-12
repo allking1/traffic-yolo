@@ -1,0 +1,72 @@
+\documentclass[../main.tex]{subfiles}
+\begin{document}
+
+\section{Đặt vấn đề}
+\label{section:1.1}
+
+Cổng trường Đại học Bách khoa Hà Nội có lượng người và xe qua lại thay đổi mạnh trong ngày. Buổi sáng gần như chỉ có người vào; giờ tan học buổi chiều có lúc hơn 200 người và gần 100 xe máy qua cổng mỗi phút, phần lớn theo chiều ra (Mục~\ref{section:4.7}). Muốn biết cổng đông vào khung giờ nào, đông đến mức ùn hay vẫn thông, cần đếm số lượt qua cổng theo từng loại đối tượng và theo thời gian. Đếm tay vài phút thì làm được, nhưng đếm cả ngày, nhiều ngày thì tốn người và dễ sai, nhất là khi xe máy đi sát nhau thành cụm.
+
+Học sâu cho phép làm việc này tự động từ video: một mô hình phát hiện tìm người và xe trong từng khung hình, một thuật toán theo vết gắn mã định danh (ID) để biết hai hộp ở hai khung hình liên tiếp là cùng một đối tượng, và một quy tắc đếm ghi nhận mỗi lần đối tượng đi qua vạch đặt ở cổng. Cảnh cổng trường lại khó hơn các bộ dữ liệu giao thông công khai: camera nhìn chéo từ trên cao, đối tượng ở xa rất nhỏ, xe máy che nhau ở giờ cao điểm, và người lái xe phải được tách khỏi người đi bộ. Đề tài này xây dựng và đánh giá một hệ thống như vậy trên video do nhóm tự quay.
+
+\section{Mục tiêu và phạm vi đề tài}
+\label{section:1.2}
+
+Mục tiêu của đề tài là phát hiện, theo vết và đếm ba nhóm đối tượng đi qua cổng trường: người, xe máy và xe đạp, từ video quay cố định trên cao; từ số đếm đó, phân tích lưu lượng theo khung giờ, thành phần phương tiện và mức độ ùn tắc. Hệ thống cần:
+
+\begin{itemize}
+    \item nhận video và phát hiện ba lớp \textit{person}, \textit{motorbike}, \textit{bicycle} trong từng khung hình;
+    \item theo vết đối tượng qua các khung hình để mỗi đối tượng chỉ được đếm một lần mỗi lượt đi qua;
+    \item đếm lượt qua vạch theo hai chiều vào và ra, tách người đi bộ khỏi người ngồi trên xe;
+    \item hiển thị video kết quả, số đếm và biểu đồ theo thời gian, và xuất số liệu ra file.
+\end{itemize}
+
+Phạm vi dữ liệu là 16 video nhóm tự quay ở ba vị trí trong khuôn viên trường (cổng trường, lối vào bãi giữ xe và lối xuống tầng hầm), từ tháng 9 đến tháng 12/2026, ở các khung giờ sáng, trưa, chiều và tối. Ô tô và xe tải không thuộc phạm vi đếm, vì trong vùng quan sát ở cổng gần như không có (Mục~\ref{section:4.1.3}). Dữ liệu công khai chỉ được dùng ở thí nghiệm mốc và để tiền huấn luyện một nhánh so sánh; mọi số liệu đánh giá đều đo trên dữ liệu tự thu thập.
+
+\section{Hướng tiếp cận}
+\label{section:1.3}
+
+Hệ thống xử lý video theo một chuỗi các bước. Trước khi đưa vào mô hình, mỗi khung hình được tô đen phần nằm ngoài vùng quan tâm (ROI) và được bù rung, vì camera bị trôi trong lúc quay. Mô-đun phát hiện là YOLOv8s khởi tạo từ trọng số COCO rồi fine-tune trên 1.175 ảnh tự gán nhãn. ByteTrack gắn ID cho các hộp phát hiện. Một bộ đếm qua vạch do nhóm tự viết quyết định khi nào một track được tính là một lượt vào hoặc ra. Số đếm được tổng hợp theo phút và hiển thị trên một giao diện web chạy trên máy cá nhân.
+
+Mô hình phát hiện được chọn bằng thực nghiệm. Nhóm so sánh mô hình COCO chưa huấn luyện thêm với mô hình fine-tune, khởi tạo từ COCO với khởi tạo ngẫu nhiên, YOLOv8s với YOLO26s, và đặt YOLO cạnh họ R-CNN (hai giai đoạn) và RF-DETR (transformer). Mô hình được đánh giá ở cả ba tầng: độ chính xác phát hiện, độ ổn định của việc đếm và tốc độ xử lý trên máy không có GPU rời.
+
+\section{Đóng góp chính}
+\label{section:1.4}
+
+\begin{itemize}
+    \item Một bộ dữ liệu 1.175 ảnh từ 16 video cổng trường, gán nhãn theo quy ước COCO (người lái có hộp \textit{person} riêng) và được nhóm kiểm tra tay toàn bộ, chia tập theo video để tránh rò rỉ, có tập kiểm thử riêng cho hai bối cảnh chưa từng xuất hiện trong tập huấn luyện.
+    \item Một chuỗi thí nghiệm, mỗi thí nghiệm chỉ đổi một yếu tố, cho thấy fine-tune trên dữ liệu đúng nơi triển khai tăng mAP50-95 thêm 0,21 và phần tăng nằm ở cảnh tối và đông; trọng số pretrained quan trọng hơn lựa chọn kiến trúc khi chỉ có vài trăm ảnh; và thêm dữ liệu từ một bối cảnh khác giúp mô hình bớt báo nhầm trên nền lạ.
+    \item Một bộ đếm qua vạch có dải trễ, xác nhận nhiều khung hình, kiểm tra cắt đoạn vạch, bỏ phiếu lớp theo cả track và bù rung camera, được kiểm thử trên 17 tình huống.
+    \item Một giao diện web chạy cục bộ, đạt khoảng 11 khung hình mỗi giây trên laptop dùng GPU tích hợp, cho phép tạm dừng, đổi tham số và thay bộ phát hiện để so sánh trên cùng video, cùng vạch.
+\end{itemize}
+
+\section{Bố cục báo cáo}
+\label{section:1.5}
+
+Phần còn lại của báo cáo gồm năm chương. Chương~2 khảo sát các hướng giải quyết bài toán phát hiện, theo vết và đếm, rồi nêu yêu cầu đối với hệ thống. Chương~3 trình bày nền tảng lý thuyết của các mô hình, thuật toán và chỉ số đánh giá được dùng. Chương~4 mô tả dữ liệu, thiết lập và kết quả thực nghiệm, phân tích lỗi và lưu lượng tại cổng trường. Chương~5 trình bày thiết kế bộ đếm và hệ thống phần mềm có giao diện. Chương~6 tóm tắt kết quả, hạn chế và hướng phát triển.
+
+\section{Phân công công việc}
+\label{section:1.6}
+
+Bảng~\ref{tab:thanh_vien} liệt kê công việc và đánh giá của nhóm về kết quả thực hiện của từng thành viên.
+
+\begin{table}[htbp]
+    \centering
+\small
+    \caption{Phân công công việc và đánh giá mức độ đóng góp}
+    \label{tab:thanh_vien}
+    \begin{tabularx}{\textwidth}{|>{\hsize=1.25\hsize\raggedright\arraybackslash}X|>{\hsize=0.65\hsize\centering\arraybackslash}X|>{\hsize=1.48\hsize\raggedright\arraybackslash}X|>{\hsize=0.62\hsize\centering\arraybackslash}X|}
+        \hline
+        \textbf{Họ và tên} & \textbf{MSSV} & \textbf{Công việc} & \textbf{Hoàn thành} \\
+        \hline
+        Đặng Nguyễn Đức Huy & 202416225 & Quản lý dự án & 100\% \\
+        \hline
+        Hồ Sỹ Toàn & 202416368 & Thu thập, xử lý, gán nhãn dữ liệu; huấn luyện mô hình & 100\% \\
+        \hline
+        Lê Quang Phúc & 202416316 & Thu thập, xử lý, gán nhãn dữ liệu; huấn luyện mô hình & 100\% \\
+        \hline
+        Nguyễn Nhật Minh & 202416291 & Thu thập dữ liệu; huấn luyện mô hình & 100\% \\
+        \hline
+    \end{tabularx}
+\end{table}
+
+\end{document}
