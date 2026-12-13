@@ -6,7 +6,7 @@ Tài liệu ngữ cảnh cho Claude Code. Tổng hợp từ các buổi thảo l
 
 ## 1. Bối cảnh
 
-- **Người làm:** Nguyễn Thành Bảo, sinh viên CNTT, HCMUS (ĐHQG-HCM). Đây là bài tập lớn môn Deep Learning, làm theo nhóm. **Bảo phụ trách toàn bộ phần YOLO, từ dữ liệu đến demo.**
+- **Người làm:** Nguyễn Thành Bảo, sinh viên Trường Công nghệ Thông tin và Truyền thông (SoICT), Đại học Bách khoa Hà Nội (HUST). Đây là bài tập lớn môn IT4653 Học sâu và ứng dụng, làm theo nhóm. **Bảo phụ trách toàn bộ phần YOLO, từ dữ liệu đến demo.**
 - **Đề tài:** phát hiện, theo vết (tracking) và đếm người cùng phương tiện đi qua cổng trường trong video do nhóm tự quay. Từ đó **phân tích tình trạng giao thông**: lưu lượng theo khung giờ, thành phần phương tiện, mức ùn tắc.
 
 ## 2. Ràng buộc cứng

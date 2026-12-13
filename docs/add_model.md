@@ -127,8 +127,10 @@ Ngưỡng IoU (NMS) mà giao diện dùng (0,7) được đưa vào NMS bên tro
 | `resolution` | mặc định của biến thể | Cỡ ảnh lúc train, nếu đã đổi |
 | `num_classes` | đọc từ checkpoint | Số lớp lúc train, nếu nạp báo lệch |
 | `device` | gói tự chọn | Ép thiết bị, ví dụ `cpu` |
+| `tight_crop` | false | `true` nếu lúc train ảnh được cắt sát vùng không đen (ảnh đã tô đen ngoài ROI). Suy luận cắt y như vậy rồi cộng lại tọa độ |
+| `conf_per_class` | không | `{tên lớp: ngưỡng}` chọn trên val; dùng được cho mọi model ngoài YOLO (mục 8.1) |
 
-RF-DETR là DETR: không có bước NMS, nên ô IoU không ảnh hưởng.
+RF-DETR là DETR: không có bước NMS, nên ô IoU không ảnh hưởng. Gói rfdetr bản mới ghi tên lớp trong checkpoint; code đối chiếu `classes` với tên đó khi nạp và báo lỗi nếu lệch (mục 8.2 là ví dụ id `0 bicycle, 1 motorbike, 2 person`).
 
 ### 3.3 Khai báo `classes` đúng: chỗ dễ sai nhất
 
@@ -172,7 +174,7 @@ Ví dụ với exp06 trên video 4: id 0 person 516 box, id 2 motorbike 259 box,
 |---|---|
 | Card NVIDIA (PyTorch bản CUDA) | GPU |
 | Mac Apple Silicon | GPU (MPS) |
-| GPU Intel (máy chỉ có iGPU) | **CPU**. OpenVINO trong giao diện chỉ dùng cho YOLO; dòng trạng thái ghi rõ "CPU (PyTorch · … không chạy được OpenVINO)" |
+| GPU Intel (máy chỉ có iGPU) | RF-DETR: **GPU Intel** qua OpenVINO (gói rfdetr tự export một lần vào `work/ov/`). Faster R-CNN và `custom`: **CPU**; dòng trạng thái ghi rõ "CPU (PyTorch · … không chạy được OpenVINO)" |
 
 **Tốc độ:** Faster R-CNN và RF-DETR nặng hơn YOLOv8s nhiều. Đo trên máy Core Ultra 5 (CPU), video 1080p: Faster R-CNN **MobileNetV3** mất khoảng 0,4–0,5 s/frame; bản **ResNet50-FPN** còn chậm hơn nhiều lần. Trên CPU nên tăng stride, chạy đoạn ngắn (ô Độ dài), tắt "Phát đúng tốc độ", rồi xem video phát lại khi xong. Tốt nhất là chạy trên máy có card NVIDIA.
 
@@ -185,7 +187,7 @@ Ví dụ với exp06 trên video 4: id 0 person 516 box, id 2 motorbike 259 box,
 
 ## 7. Giới hạn đã biết
 
-- OpenVINO và export chỉ áp dụng cho YOLO.
+- OpenVINO chỉ áp dụng cho YOLO và RF-DETR. Faster R-CNN (torchvision hoặc tự cài đặt) chạy CPU trên máy không có card NVIDIA.
 - Ô **imgsz** trong giao diện không áp dụng cho model ngoài YOLO; cỡ ảnh lấy theo `options` (`min_size` / `resolution`).
 - Model không có lớp `bicycle` hoặc `motorbike` vẫn chạy được, nhưng nhóm đó luôn bằng 0. Thẻ model và `check_model.py` có báo.
 - Quy ước nhãn người lái khác COCO thì nhóm "người trên xe" không đúng (mục 1, dòng 7).
@@ -224,6 +226,37 @@ Ba điều cần đúng:
 - Trả về **mọi box có conf ≥ `conf`**. Phần lọc lớp và ngưỡng còn lại do code chung làm.
 
 `tests/test_detectors.py` có một adapter mẫu chạy hết pipeline đếm, có thể xem làm ví dụ. File adapter là code chạy trên máy: chỉ dùng file của nhóm.
+
+Ba tùy chọn thêm, nên dùng:
+- **Adapter nhiều file**: đặt cả thư mục có `__init__.py`, ví dụ `adapters/frcnn_vgg16/` (adapter + code dựng mạng). Thư mục được nạp thành một package riêng, nên trong adapter dùng được `from . import model`, và không thêm gì vào `sys.path`.
+- **Thuộc tính `classes`** (list tên lớp theo id model trả ra, ví dụ `["person", "motorbike", "bicycle"]`): code chung đối chiếu với `classes` trong models.yaml và **báo lỗi ngay nếu lệch thứ tự**, thay vì đếm xe máy thành xe đạp mà không ai biết.
+- **`detect(..., device=None)`**: nhận thiết bị PyTorch mà giao diện chọn (`cuda:0`, `mps`, `cpu`).
+
+### 8.1 Ví dụ đã tích hợp: `frcnn-vgg16` (Faster R-CNN tự cài đặt của nhóm 4)
+
+Faster R-CNN VGG16 stride 8, không FPN, tự viết (không phải model của `torchvision.models.detection`, nên không đi nhánh `torchvision` được). Code ở `adapters/frcnn_vgg16/`, trọng số `weights/frcnn_vgg16_ft_soict.pt` (0,51 GB, md5 trong `weights/README.md`). Ba điểm khác model YOLO:
+
+| Điểm khác | Trong models.yaml | Vì sao |
+|---|---|---|
+| Thứ tự lớp `0 person, 1 motorbike, 2 bicycle` | `classes: {0: person, 1: motorbike, 2: bicycle}` | Theo `splits.json` lúc train. Adapter có `classes` nên khai sai là báo lỗi |
+| Ngưỡng conf theo lớp: person 0,225, motorbike 0,300, bicycle 0,125 (F1 trên val gate_v2) | `options.conf_per_class`; `conf: 0.125` | Adapter lọc ở `max(conf giao diện, ngưỡng lớp)`. `conf` = ngưỡng lớp thấp nhất: kéo xuống dưới 0,125 không đổi gì, kéo lên thì nâng ngưỡng cho cả ba lớp (và ngưỡng mở track của ByteTrack) |
+| NMS 0,3 theo từng lớp | `options.nms_iou: 0.3` | Mọi số đo của model dùng 0,3; 0,7 của YOLO làm model nhả hộp trùng, đếm dư |
+
+Hệ quả với ByteTrack: adapter chỉ trả box từ ngưỡng của lớp trở lên, nên model này **không có tầng ghép 2** (box yếu 0,1 tới ngưỡng dùng để giữ ID khi bị che) như model YOLO. Track bị che vẫn được giữ `track_buffer` frame và ghép lại khi box xuất hiện lại.
+
+Tốc độ: khoảng 1,5 s/frame trên CPU (Core Ultra 5, video 1080p). Trên máy chỉ có CPU, chạy đoạn ngắn và tăng stride.
+
+### 8.2 Ví dụ đã tích hợp: `rfdetr-large` (RF-DETR Large của nhóm)
+
+Run `rfdetr_large_704_tight_ds_v2` (rfdetr 1.13, RF-DETR Large, ảnh 704), trọng số `weights/rfdetr_large_ds_v2.pth` (= `checkpoint_best_total.pth`, epoch 57). Đi nhánh `framework: rfdetr`, không cần adapter riêng. Cần `pip install rfdetr` (chỉ thêm rfdetr, supervision, scipy, av…, không đổi `torch`).
+
+| Điểm khác | Trong models.yaml | Vì sao |
+|---|---|---|
+| Id lớp `0 bicycle, 1 motorbike, 2 person` | `classes: {0: bicycle, 1: motorbike, 2: person}` | Lấy từ `class_names` trong checkpoint, khác YOLO và khác ví dụ Roboflow ở mục 3.3. Đầu phân loại có 4 ô; ô 3 thừa, chỉ ra vài box ở conf rất thấp và bị bỏ qua |
+| Ngưỡng theo lớp: person 0,45, motorbike 0,40, bicycle 0,35 | `options.conf_per_class`; `conf: 0.35` | `best_thresholds.json`, chọn trên val theo F1 − 0,15 × sai số đếm chuẩn hóa |
+| Lúc train ảnh tô đen ngoài ROI rồi cắt sát | `options.tight_crop: true` | Nên bật **tô đen ngoài ROI** khi chạy để ảnh vào giống lúc train; không bật thì model nhận cả khung, vật nhỏ hơn lúc train |
+
+Tốc độ đo trên Core Ultra 5 125H, video 4: khoảng 0,45 s/frame trên CPU, 0,17–0,25 s/frame trên GPU Intel (OpenVINO). Box của bản OpenVINO khớp 100% với PyTorch (IoU > 0,9 cùng lớp, 3 frame).
 
 ## 9. Lỗi thường gặp
 

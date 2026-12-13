@@ -1,0 +1,264 @@
+\documentclass[../main.tex]{subfiles}
+\begin{document}
+
+Chương này trình bày nền tảng lý thuyết của những gì được dùng ở Chương~4 và Chương~5: kiến trúc các mô hình phát hiện (trọng tâm là YOLO), thuật toán theo vết ByteTrack, quy tắc đếm qua vạch, các kỹ thuật xử lý ảnh đầu vào và các chỉ số đánh giá. Những phương pháp chỉ được khảo sát mà không thực nghiệm được nêu ngắn và ghi rõ ở Bảng~\ref{tab:method_roles} cuối chương.
+
+\section{Tổng quan bài toán}
+\label{section:3.1}
+
+Đầu vào là một video quay cố định từ trên cao; đầu ra là số lượt người, xe máy và xe đạp đi qua một vạch theo từng chiều, theo thời gian. Bài toán được tách thành ba tầng, tầng sau dùng kết quả của tầng trước:
+
+\begin{enumerate}
+    \item \textbf{Phát hiện} (detection): với mỗi khung hình, tìm mọi đối tượng thuộc ba lớp, mỗi đối tượng là một hộp chữ nhật $(x_1, y_1, x_2, y_2)$ kèm lớp và điểm tin cậy (conf).
+    \item \textbf{Theo vết} (tracking): nối các hộp của cùng một đối tượng qua các khung hình thành một track có mã định danh (ID) không đổi.
+    \item \textbf{Đếm} (counting): từ quỹ đạo của từng track, quyết định track đó đã đi qua vạch hay chưa và theo chiều nào.
+\end{enumerate}
+
+Lỗi ở tầng dưới truyền thẳng lên tầng trên: một xe bị bỏ sót ở nhiều khung hình liền thì tracker không có hộp để theo, và một track bị đổi ID giữa chừng có thể bị đếm hai lần hoặc không được đếm. Vì vậy cả ba tầng đều được đánh giá riêng ở Chương~4.
+
+\section{Các mô hình phát hiện đối tượng}
+\label{section:3.2}
+
+Các bộ phát hiện dựa trên học sâu chia làm hai hướng. Bộ phát hiện \textbf{hai giai đoạn} (họ R-CNN) trước hết đề xuất một tập vùng có khả năng chứa đối tượng, rồi phân loại và chỉnh lại từng vùng. Bộ phát hiện \textbf{một giai đoạn} (YOLO, SSD, RetinaNet) dự đoán hộp và lớp trực tiếp trên một lưới vị trí phủ khắp ảnh, chỉ qua một lượt lan truyền. Các bộ phát hiện dạng \textbf{transformer} (DETR, RF-DETR) xem phát hiện là bài toán dự đoán một tập hợp và không cần bước loại hộp trùng. Đồ án thực nghiệm cả ba hướng; YOLO là mô hình chính.
+
+\subsection{Kiến trúc YOLO}
+\label{section:3.2.1}
+
+YOLO~\cite{redmon2016yolo} đặt bài toán phát hiện thành một phép hồi quy trên lưới: mỗi ô của bản đồ đặc trưng dự đoán trực tiếp các hộp và lớp của vật nằm ở đó. Phần này mô tả YOLOv8~\cite{jocher2023yolov8}, phiên bản được dùng cho hệ thống, theo mã nguồn ultralytics 8.4.220. Mạng gồm ba khối (Hình~\ref{fig:yolov8_arch}).
+
+\begin{figure}[htbp]
+\centering
+\begin{adjustbox}{max width=\textwidth}
+\begin{tikzpicture}[
+  blk/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum width=2.3cm, minimum height=0.8cm, inner sep=3pt},
+  hd/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum width=2.6cm, minimum height=0.8cm, fill=orange!12, inner sep=3pt},
+  arr/.style={-{Stealth[length=2mm]}, thick},
+  lab/.style={font=\footnotesize\bfseries}]
+% backbone
+\node[blk, fill=blue!6] (in) {Ảnh $960\times960$};
+\node[blk, fill=blue!6, below=0.45cm of in] (b1) {Conv, Conv, C2f\\stride 4};
+\node[blk, fill=blue!6, below=0.45cm of b1] (p3) {Conv, C2f\\P3, stride 8};
+\node[blk, fill=blue!6, below=0.45cm of p3] (p4) {Conv, C2f\\P4, stride 16};
+\node[blk, fill=blue!6, below=0.45cm of p4] (p5) {Conv, C2f, SPPF\\P5, stride 32};
+\draw[arr] (in) -- (b1); \draw[arr] (b1) -- (p3); \draw[arr] (p3) -- (p4); \draw[arr] (p4) -- (p5);
+% neck
+\node[blk, fill=green!8, right=1.4cm of p4] (n4) {Upsample, Concat\\C2f};
+\node[blk, fill=green!8, right=1.4cm of p3] (n3) {Upsample, Concat\\C2f};
+\node[blk, fill=green!8, right=5.0cm of p4] (m4) {Conv s2, Concat\\C2f};
+\node[blk, fill=green!8, right=5.0cm of p5] (m5) {Conv s2, Concat\\C2f};
+\draw[arr] (p5.east) -| (n4.south);
+\draw[arr] (p4) -- (n4);
+\draw[arr] (n4) -- (n3);
+\draw[arr] (p3) -- (n3);
+\draw[arr] (n3.east) -| (m4.north);
+\draw[arr] (n4) -- (m4);
+\draw[arr] (m4) -- (m5);
+\draw[arr] (p5.south) -- ++(0,-0.4) -| (m5.south);
+% heads
+\node[hd, right=1.2cm of m4.east |- n3] (h3) {Head P3\\$120\times120$};
+\node[hd, right=1.2cm of m4] (h4) {Head P4\\$60\times60$};
+\node[hd, right=1.2cm of m5] (h5) {Head P5\\$30\times30$};
+\draw[arr] (n3) -- (h3);
+\draw[arr] (m4) -- (h4);
+\draw[arr] (m5) -- (h5);
+\node[blk, fill=gray!8, right=0.9cm of h4, text width=3.4cm] (out) {Mỗi vị trí: điểm 3 lớp (sigmoid) và 4 cạnh hộp (DFL, 16 bin)\\[2pt] $\to$ lọc conf, NMS};
+\draw[arr] (h3.east) -- (out.north west);
+\draw[arr] (h4) -- (out);
+\draw[arr] (h5.east) -- (out.south west);
+% labels
+\node[lab, above=0.15cm of in] {Backbone};
+\node[lab] at ($(n3.north)!0.5!(m4.north)+(0,0.95)$) {Neck (FPN + PAN)};
+\node[lab, above=0.15cm of h3] {Head tách nhánh};
+\end{tikzpicture}
+\end{adjustbox}
+\caption{Kiến trúc YOLOv8 ở \texttt{imgsz} 960 (18.900 vị trí dự đoán)}
+\label{fig:yolov8_arch}
+\end{figure}
+
+\textbf{Backbone} gồm các lớp tích chập bước 2 xen với khối C2f. C2f tách bản đồ đặc trưng làm hai nhánh, cho một nhánh đi qua một chuỗi bottleneck rồi nối (concat) đầu ra của mọi bottleneck với nhánh còn lại; cách này giữ được nhiều đường lan truyền gradient mà không tăng nhiều tính toán. Cuối backbone là SPPF, ghép kết quả của ba lần max pooling liên tiếp để mở rộng vùng nhìn của mỗi vị trí. Bản cỡ \texttt{s} có hệ số độ sâu 0,33 và độ rộng 0,5, tức 11,1 triệu tham số.
+
+\textbf{Neck} theo kiểu FPN kết hợp PAN: đặc trưng sâu (giàu ngữ nghĩa, độ phân giải thấp) được phóng to và nối với đặc trưng nông (chi tiết, độ phân giải cao), sau đó đi ngược lên để đặc trưng nông lại được bổ sung cho các mức sâu. Kết quả là ba bản đồ P3, P4, P5 với bước nhảy (stride) 8, 16 và 32 điểm ảnh. Ở \texttt{imgsz} 640 ba lưới có kích thước $80\times80$, $40\times40$, $20\times20$, tổng cộng 8.400 vị trí; ở 960, kích thước dùng trong đồ án, con số này là 18.900. P3 có ô nhỏ nhất nên chịu trách nhiệm chính cho vật nhỏ ở xa camera.
+
+\textbf{Head} tách hai nhánh, một nhánh phân lớp và một nhánh hồi quy hộp, và không dùng anchor: mỗi vị trí dự đoán thẳng khoảng cách từ tâm ô tới bốn cạnh hộp. Nhánh phân lớp cho mỗi lớp $c$ một điểm $p_c = \sigma(z_c)$ độc lập bằng hàm sigmoid, không dùng softmax; ``nền'' là khi mọi điểm lớp đều thấp, không cần một lớp nền riêng. Nhánh hồi quy biểu diễn mỗi cạnh bằng một phân phối rời rạc trên 16 bin, và giá trị cạnh là kỳ vọng của phân phối đó. Cách biểu diễn này cho mô hình thể hiện sự không chắc chắn khi cạnh vật bị che hoặc mờ.
+
+\textbf{Gán mẫu khi huấn luyện.} Mỗi đối tượng cần được giao cho một số vị trí trên lưới làm mẫu dương. YOLOv8 dùng Task-Aligned Assigner (TAL)~\cite{feng2021tood}: với mỗi vị trí nằm trong hộp nhãn, tính mức khớp
+\[
+t = s^{\alpha}\, u^{\beta}, \qquad \alpha = 0{,}5,\ \beta = 6,
+\]
+trong đó $s$ là điểm dự đoán cho đúng lớp của nhãn và $u$ là IoU giữa hộp dự đoán và hộp nhãn. Mười vị trí có $t$ lớn nhất trở thành mẫu dương của đối tượng đó, các vị trí còn lại là mẫu âm. Vì $t$ phụ thuộc cả điểm lớp lẫn độ khít của hộp, mẫu dương được chọn là những vị trí vừa phân loại tốt vừa định vị tốt, và tập mẫu dương thay đổi theo quá trình huấn luyện.
+
+\textbf{Hàm mất mát} là tổng có trọng số của ba thành phần (trọng số mặc định của ultralytics):
+\[
+\mathcal{L} = 7{,}5\, \mathcal{L}_{\text{CIoU}} + 0{,}5\, \mathcal{L}_{\text{BCE}} + 1{,}5\, \mathcal{L}_{\text{DFL}}.
+\]
+$\mathcal{L}_{\text{BCE}}$ là entropy chéo nhị phân trên điểm lớp, tính trên mọi vị trí; nhãn mềm của mẫu dương là mức khớp $t$ đã chuẩn hóa, nên mô hình học cho điểm cao ở chỗ hộp khít. $\mathcal{L}_{\text{CIoU}} = 1 - \text{IoU} + \rho^2(b, b^{gt})/c^2 + \alpha v$ phạt hộp lệch, cộng thêm khoảng cách giữa hai tâm ($\rho$, chuẩn hóa bằng đường chéo $c$ của hộp bao cả hai) và độ lệch tỷ lệ cạnh ($v$). $\mathcal{L}_{\text{DFL}}$ (Distribution Focal Loss~\cite{li2020gfl}) dồn xác suất của phân phối cạnh vào hai bin kề giá trị thật. Hai thành phần hộp chỉ tính trên mẫu dương.
+
+\textbf{Hậu xử lý.} Lúc suy luận, các vị trí có điểm lớp dưới ngưỡng conf bị bỏ. Vì nhiều vị trí lân cận cùng dự đoán một vật, YOLOv8 dùng NMS (non-maximum suppression): xếp các hộp theo conf giảm dần, giữ hộp cao nhất và xóa mọi hộp cùng lớp có IoU với nó vượt ngưỡng, lặp lại cho đến hết. Ngưỡng IoU của NMS là một đánh đổi ở cảnh đông: ngưỡng thấp thì xóa nhầm hộp của hai xe đi sát nhau, ngưỡng cao thì để lọt hộp trùng của cùng một xe. Với bài toán đếm, cả hai đều gây sai số trực tiếp (Mục~\ref{section:4.3.4}).
+
+\subsection{YOLO26 và head không cần NMS}
+\label{section:3.2.2}
+
+YOLO26~\cite{jocher2026yolo26} là phiên bản mới nhất của ultralytics và được so sánh với YOLOv8 ở Chương~4. Thay đổi chính là head \textbf{một-đối-một}, có từ YOLOv10~\cite{wang2024yolov10}: ngoài head một-đối-nhiều thông thường (mỗi vật có nhiều mẫu dương, cần NMS), mô hình có thêm một head chỉ giao đúng một mẫu dương cho mỗi vật. Huấn luyện cả hai head cùng lúc giúp backbone học được tín hiệu dày từ head một-đối-nhiều; khi suy luận chỉ dùng head một-đối-một, mỗi vật cho đúng một dự đoán nên không cần NMS và bỏ được ngưỡng IoU nói trên. YOLO26 còn bỏ DFL (mỗi cạnh hộp chỉ là một số) và thêm khối attention C2PSA ở cuối backbone. Bảng~\ref{tab:yolo_arch} ở Mục~\ref{section:4.3.3} liệt kê đầy đủ các khác biệt và chi phí đo được.
+
+\subsection{Họ R-CNN}
+\label{section:3.2.3}
+
+Họ R-CNN là đại diện của hướng hai giai đoạn và được nhóm tự cài đặt lại để so sánh.
+
+\begin{itemize}
+    \item \textbf{R-CNN}~\cite{girshick2014rcnn} lấy khoảng hai nghìn vùng đề xuất mỗi ảnh bằng Selective Search~\cite{uijlings2013selective} (gộp dần các vùng ảnh giống nhau về màu và kết cấu), cắt và co từng vùng về cùng kích thước, cho qua một CNN (ở đây là AlexNet~\cite{krizhevsky2017alexnet}) để lấy đặc trưng, rồi phân loại bằng SVM và chỉnh hộp bằng hồi quy tuyến tính. CNN chạy riêng cho từng vùng nên rất chậm.
+    \item \textbf{Fast R-CNN}~\cite{girshick2015fast} cho cả ảnh qua CNN (VGG16~\cite{simonyan2015vgg}) một lần, rồi dùng RoI Pooling cắt phần đặc trưng ứng với mỗi vùng đề xuất thành một lưới cố định $7\times7$. Phân loại và hồi quy hộp được học chung trong một mạng. Vùng đề xuất vẫn đến từ Selective Search chạy trên CPU.
+    \item \textbf{Faster R-CNN}~\cite{ren2017faster} thay Selective Search bằng mạng đề xuất vùng (RPN) dùng chung đặc trưng với bộ phân loại. Tại mỗi vị trí của bản đồ đặc trưng, RPN đặt sẵn một số hộp mẫu (anchor) với nhiều kích thước và tỷ lệ cạnh, dự đoán xác suất mỗi anchor chứa vật và độ dời để khớp vật. Toàn bộ mô hình là một mạng nơ-ron, huấn luyện được từ đầu đến cuối.
+\end{itemize}
+
+Ba mô hình này cho thấy vì sao hướng một giai đoạn trở nên phổ biến cho video: mỗi bước tiến của họ R-CNN chủ yếu là bỏ bớt phần tính toán lặp cho từng vùng, còn YOLO bỏ hẳn bước đề xuất vùng.
+
+\subsection{Bộ phát hiện dạng transformer: DETR và RF-DETR}
+\label{section:3.2.4}
+
+DETR~\cite{carion2020detr} dùng một bộ mã hóa và giải mã transformer với một số cố định ``truy vấn đối tượng'' (object query); mỗi truy vấn cho ra một hộp hoặc ``không có vật''. Khi huấn luyện, các dự đoán được ghép một-một với nhãn bằng thuật toán Hungarian, nên mô hình tự học cách không dự đoán trùng và không cần NMS. RF-DETR~\cite{robinson2025rfdetr} là bộ phát hiện transformer thời gian thực, dùng backbone DINOv2~\cite{oquab2023dinov2} đã tiền huấn luyện tự giám sát trên lượng ảnh rất lớn, và dùng tìm kiếm kiến trúc để chọn cấu hình theo yêu cầu độ trễ. Đồ án dùng bản RF-DETR Large (33,9 triệu tham số) qua mã nguồn công bố của tác giả~\cite{roboflow_rfdetr_code}.
+
+\subsection{Các mô hình chỉ khảo sát}
+
+SSD~\cite{liu2016ssd} là bộ phát hiện một giai đoạn dùng anchor trên nhiều mức đặc trưng. RetinaNet~\cite{lin2017focal} đề xuất Focal Loss, giảm trọng số của các mẫu âm dễ để chúng không lấn át mẫu dương trong hàm mất mát; ý tưởng này được kế thừa trong DFL của YOLOv8. RT-DETR~\cite{zhao2024rtdetr} là bộ phát hiện transformer thời gian thực ra đời trước RF-DETR. Ba mô hình này được khảo sát ở Chương~2 nhưng không được thực nghiệm.
+
+\section{Thuật toán theo vết nhiều đối tượng}
+\label{section:3.3}
+
+Các thuật toán theo vết dùng trong đồ án đều theo cách ``phát hiện rồi theo vết'' (tracking-by-detection): tracker không nhìn ảnh mà chỉ nhận danh sách hộp của từng khung hình và ghép chúng với các track đang có.
+
+\subsection{SORT: bộ lọc Kalman và thuật toán Hungarian}
+
+SORT~\cite{bewley2016sort} là nền của ByteTrack. Mỗi track giữ một bộ lọc Kalman với trạng thái 8 chiều
+\[
+\mathbf{x} = (c_x, c_y, a, h, \dot{c}_x, \dot{c}_y, \dot{a}, \dot{h}),
+\]
+gồm tâm hộp, tỷ lệ cạnh $a$, chiều cao $h$ và vận tốc của chúng, theo giả định vận tốc không đổi giữa hai khung hình. Ở mỗi khung hình, thuật toán làm bốn việc: (1) bộ lọc Kalman dự đoán vị trí mới của mọi track; (2) tính ma trận chi phí $1 - \text{IoU}$ giữa hộp dự đoán của các track và hộp phát hiện; (3) giải bài toán ghép cặp có tổng chi phí nhỏ nhất bằng thuật toán Hungarian, bỏ các cặp có IoU quá thấp; (4) cập nhật bộ lọc Kalman của track được ghép bằng hộp phát hiện, mở track mới cho hộp không ghép được, và xóa track mất dấu quá lâu. Kalman giúp ghép đúng khi vật di chuyển nhanh hoặc phát hiện bị rung, vì so với vị trí dự đoán chứ không phải vị trí cũ.
+
+\subsection{ByteTrack: dùng cả hộp có độ tin cậy thấp}
+\label{section:3.3.2}
+
+Các tracker trước ByteTrack chỉ nhận hộp có conf cao và bỏ phần còn lại. Vấn đề là một vật bị che một nửa thường chỉ được conf thấp, nên track của nó bị đứt đúng lúc bị che, rồi mở lại với ID mới. ByteTrack~\cite{zhang2022bytetrack} giữ lại các hộp này và ghép theo hai tầng:
+
+\begin{enumerate}
+    \item Chia hộp phát hiện thành hộp cao (conf từ ngưỡng cao trở lên) và hộp thấp (conf từ ngưỡng thấp đến dưới ngưỡng cao). Hộp dưới ngưỡng thấp bị bỏ.
+    \item \textbf{Tầng một}: ghép mọi track với hộp cao như SORT, chi phí là IoU có trộn thêm conf.
+    \item \textbf{Tầng hai}: các track chưa ghép được ở tầng một được ghép tiếp với hộp thấp, chỉ bằng IoU. Hộp thấp không ghép được bị bỏ, vì phần lớn là nền.
+    \item Hộp cao còn thừa mở track mới nếu conf vượt ngưỡng mở track. Track không ghép được chuyển sang trạng thái mất dấu và được giữ trong một số khung hình (\texttt{track\_buffer}) trước khi bị xóa, để có thể nối lại nếu vật hiện ra.
+\end{enumerate}
+
+Hộp thấp chỉ được dùng để nối dài track đã có, không được mở track mới. Nhờ vậy ByteTrack giữ được ID khi vật bị che mà không sinh thêm track rác từ nền. ByteTrack không dùng đặc trưng ngoại hình nên nhẹ, và được tích hợp sẵn trong ultralytics~\cite{ultralytics_tracking}. Cấu hình cụ thể của hệ thống được trình bày ở Mục~\ref{section:5.3}.
+
+\subsection{Các tracker chỉ khảo sát}
+
+DeepSORT~\cite{wojke2017deepsort} thêm vào SORT một mạng trích đặc trưng ngoại hình để ghép lại vật sau khi bị che lâu. BoT-SORT~\cite{aharon2022botsort} kết hợp đặc trưng ngoại hình với bù chuyển động camera. OC-SORT~\cite{cao2023ocsort} dùng các quan sát thật để hiệu chỉnh lại trạng thái Kalman sau một đoạn mất dấu, giảm trôi khi vật đổi hướng. Đồ án chưa thực nghiệm các tracker này; lý do và kế hoạch so sánh ở Mục~\ref{section:4.5}.
+
+\section{Phương pháp đếm đối tượng}
+\label{section:3.4}
+
+Có hai cách đếm phổ biến từ quỹ đạo. \textbf{Đếm qua vạch} (line crossing) ghi một lượt mỗi khi quỹ đạo của một track đổi từ phía này sang phía kia của một đường tham chiếu; dấu của phép đổi phía cho biết chiều đi. \textbf{Đếm theo vùng} (region counting) ghi nhận track đi vào, đi ra hoặc đang có mặt trong một đa giác. Thư viện Supervision và ultralytics đều cung cấp sẵn cả hai cách~\cite{supervision_counting,ultralytics_counting}.
+
+Đồ án đếm qua vạch có phân biệt chiều, vì câu hỏi cần trả lời là bao nhiêu người và xe đi qua cổng theo mỗi chiều. Phía của một điểm $A$ so với đoạn vạch $P_1P_2$ được xác định bằng dấu của tích có hướng $(P_2 - P_1) \times (A - P_1)$. Cách đơn giản nhất là đếm khi dấu này đổi giữa hai khung hình liên tiếp, nhưng cách đó đếm sai khi hộp rung quanh vạch, khi track chập chờn hoặc khi vật đi vòng qua đầu mút vạch. Bộ đếm của nhóm thêm dải trễ, số khung hình xác nhận, kiểm tra cắt đoạn và bỏ phiếu lớp theo cả track để xử lý các trường hợp này (Mục~\ref{section:5.3}). Đa giác ROI trong hệ thống không dùng để đếm mà chỉ để giới hạn vùng được xử lý.
+
+\section{Xử lý ảnh đầu vào}
+\label{section:3.5}
+
+\textbf{Mặt nạ ROI.} Phần ảnh nằm ngoài một đa giác ROI được tô đen trước khi đưa vào mô hình, cả lúc huấn luyện lẫn lúc suy luận. Mô hình không thấy, nên không phát hiện và không đếm các đối tượng ngoài lối đi qua cổng (xe chạy ngang trên đường, xe đỗ trong bãi).
+
+\textbf{Bù rung bằng homography.} Hai ảnh của cùng một mặt phẳng chụp từ hai tư thế camera liên hệ với nhau qua một phép biến đổi phối cảnh $3\times3$:
+\[
+\begin{pmatrix} x' \\ y' \\ 1 \end{pmatrix} \sim H \begin{pmatrix} x \\ y \\ 1 \end{pmatrix}.
+\]
+Để ước lượng $H$ giữa khung hình hiện tại và khung hình tham chiếu, hệ thống tìm điểm đặc trưng ORB~\cite{rublee2011orb} trên cả hai ảnh. ORB phát hiện góc bằng FAST và mô tả mỗi điểm bằng một chuỗi bit BRIEF có bù hướng xoay, nên so khớp nhanh bằng khoảng cách Hamming. Các cặp điểm khớp luôn lẫn một phần cặp sai (điểm nằm trên người và xe đang đi), nên $H$ được ước lượng bằng RANSAC~\cite{fischler1981ransac}: lặp lại việc chọn ngẫu nhiên bốn cặp, tính $H$ từ bốn cặp đó và đếm số cặp còn lại khớp với $H$ (inlier), rồi giữ $H$ có nhiều inlier nhất. Có $H$ thì vạch và ROI vẽ trên khung hình tham chiếu được chiếu sang khung hình hiện tại, hoặc ngược lại, điểm trên khung hình hiện tại được đưa về hệ tọa độ của vạch.
+
+\section{Các chỉ số đánh giá}
+\label{section:3.6}
+
+\subsection{Phát hiện đối tượng}
+
+Một dự đoán là đúng (TP) nếu cùng lớp và có IoU với một hộp nhãn chưa được ghép từ một ngưỡng trở lên, với
+\[
+\text{IoU} = \frac{|B_p \cap B_g|}{|B_p \cup B_g|},
+\]
+trong đó $B_p$ là hộp dự đoán và $B_g$ là hộp nhãn. Dự đoán không ghép được là FP; hộp nhãn không được ghép là FN. Từ đó:
+\[
+P = \frac{TP}{TP+FP}, \qquad R = \frac{TP}{TP+FN}, \qquad F_1 = \frac{2PR}{P+R}.
+\]
+Precision và Recall phụ thuộc ngưỡng conf. Average Precision (AP) của một lớp là diện tích dưới đường Precision--Recall khi quét ngưỡng conf từ cao xuống thấp, nên không phụ thuộc một ngưỡng cụ thể. mAP50 là trung bình AP của các lớp ở ngưỡng IoU 0,5. mAP50-95 lấy trung bình thêm trên mười ngưỡng IoU từ 0,5 đến 0,95, bước 0,05, nên đòi hỏi hộp phải khít; đây là chỉ số chính theo chuẩn COCO~\cite{lin2014coco}. Vì lớp xe đạp rất hiếm trong tập kiểm thử, Chương~4 báo thêm mAP chỉ tính trên hai lớp \textit{person} và \textit{motorbike} (ký hiệu PM).
+
+Để chọn ngưỡng conf vận hành, đồ án lấy ngưỡng cho $F_1$ lớn nhất trên tập kiểm định. Để biết một chênh lệch giữa hai mô hình có thật hay chỉ do cách chọn ảnh kiểm thử, đồ án dùng bootstrap theo cặp~\cite{efron1979bootstrap}: lấy mẫu lại tập kiểm thử có hoàn lại nhiều lần, chấm cả hai mô hình trên cùng mẫu, rồi lấy khoảng chứa 95\% giá trị của hiệu số. Các khung hình liền nhau trong video không độc lập, nên mẫu được lấy theo từng khối thời gian thay vì từng ảnh (block bootstrap~\cite{kunsch1989block}).
+
+\subsection{Đếm theo khung hình}
+
+Với $y_i$ là số hộp nhãn và $\hat{y}_i$ là số dự đoán của một lớp trên ảnh $i$, $N$ ảnh, đồ án dùng ba đại lượng:
+\[
+E = \frac{\sum_i |\hat{y}_i - y_i|}{\sum_i y_i}, \qquad
+B = \frac{\sum_i (\hat{y}_i - y_i)}{\sum_i y_i}, \qquad
+\text{MAE} = \frac{1}{N}\sum_{i=1}^{N}|\hat{y}_i - y_i|.
+\]
+$E$ là sai số tương đối, $B$ là độ lệch có dấu (dương là đếm dư), MAE là sai số tính theo số đối tượng mỗi ảnh. Khác mAP, ba đại lượng này đo ở đúng ngưỡng conf mà hệ thống dùng, nên phản ánh trực tiếp chất lượng đếm.
+
+\subsection{Theo vết và đếm lượt}
+
+Các chỉ số theo vết chuẩn gồm IDF1~\cite{ristani2016idf1}, đo tỷ lệ khung hình mà mỗi đối tượng được gán đúng ID của nó, và MOTA~\cite{bernardin2008clear}, gộp số bỏ sót, số dự đoán sai và số lần đổi ID trên tổng số nhãn:
+\[
+\text{IDF1} = \frac{2\,IDTP}{2\,IDTP + IDFP + IDFN},
+\]
+\[
+\text{MOTA} = 1 - \frac{\sum_t (FN_t + FP_t + IDSW_t)}{\sum_t GT_t}.
+\]
+Hai chỉ số này cần nhãn ID cho từng đối tượng trên mọi khung hình liên tiếp. Dữ liệu của đồ án chỉ gán nhãn các khung hình rời (khoảng một khung hình mỗi giây, không có ID) nên \textbf{chưa tính được IDF1 và MOTA}. Tương tự, sai số đếm lượt qua vạch cần số lượt đếm tay trên video và chưa có; Chương~4 dùng các tiêu chí thay thế và ghi rõ giới hạn này.
+
+\subsection{Hiệu năng}
+
+Tốc độ được đo bằng thời gian xử lý mỗi khung hình (ms) và số khung hình xử lý mỗi giây (FPS), tách theo từng công đoạn của pipeline. Tốc độ chỉ so sánh được giữa các phép đo trên cùng phần cứng.
+
+\section{Công cụ và nền tảng}
+\label{section:3.7}
+
+\begin{itemize}
+    \item \textbf{PyTorch}~\cite{paszke2019pytorch}: thư viện học sâu nền của mọi mô hình trong đồ án.
+    \item \textbf{Ultralytics}~\cite{jocher2023yolov8}: huấn luyện, đánh giá YOLO và chạy ByteTrack. Phiên bản được ghim (8.4.220) để kết quả tái lập được.
+    \item \textbf{OpenCV}: đọc video, ORB, RANSAC, vẽ kết quả.
+    \item \textbf{Roboflow}: công cụ gán nhãn và quản lý phiên bản dữ liệu.
+    \item \textbf{Kaggle và Google Colab}: GPU Tesla T4 miễn phí để huấn luyện.
+    \item \textbf{Gradio}~\cite{abid2019gradio}: dựng giao diện web bằng Python, chạy cục bộ trên máy người dùng.
+    \item \textbf{OpenVINO}~\cite{openvino_docs}: chuyển mô hình YOLO để chạy trên GPU tích hợp của Intel, dùng khi máy không có GPU rời.
+\end{itemize}
+
+Ứng dụng là một giao diện Gradio chạy cục bộ, không có máy chủ hay cơ sở dữ liệu riêng: kết quả mỗi lần chạy được ghi ra các file CSV và JSON. Thiết kế chi tiết ở Chương~5.
+
+\section{Kết chương}
+\label{section:3.8}
+
+Bảng~\ref{tab:method_roles} tóm tắt vai trò của từng phương pháp trong đồ án. Hệ thống cuối cùng dùng YOLOv8s fine-tune để phát hiện, ByteTrack để theo vết và bộ đếm qua vạch do nhóm tự viết; các mô hình còn lại dùng để so sánh hoặc chỉ được khảo sát.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Vai trò của các phương pháp trong đồ án}
+\label{tab:method_roles}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.67\hsize\raggedright\arraybackslash}X|>{\hsize=0.94\hsize\raggedright\arraybackslash}X|>{\hsize=1.39\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Thành phần} & \textbf{Phương pháp} & \textbf{Vai trò} \\
+\hline
+\multirow{4}{*}{Phát hiện} & YOLOv8s & Mô hình của hệ thống (exp06) \\
+\cline{2-3}
+ & YOLO26s & Thực nghiệm, so sánh kiến trúc \\
+\cline{2-3}
+ & R-CNN, Fast R-CNN, Faster R-CNN; RF-DETR & Thực nghiệm, so sánh với hướng hai giai đoạn và transformer \\
+\cline{2-3}
+ & SSD, RetinaNet, RT-DETR & Chỉ khảo sát \\
+\hline
+\multirow{2}{*}{Theo vết} & ByteTrack & Dùng trong hệ thống \\
+\cline{2-3}
+ & SORT, DeepSORT, BoT-SORT, OC-SORT & Chỉ khảo sát \\
+\hline
+Đếm & Đếm qua vạch có chiều & Dùng trong hệ thống, logic tự viết \\
+\hline
+Xử lý ảnh & Mặt nạ ROI; bù rung ORB + RANSAC & Dùng cả khi huấn luyện và suy luận \\
+\hline
+\end{tabularx}
+\end{table}
+
+\end{document}

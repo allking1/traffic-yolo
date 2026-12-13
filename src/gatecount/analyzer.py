@@ -491,7 +491,7 @@ class _Job:
 
     def _load_model(self) -> None:
         cfg = self.cfg
-        if cfg.framework not in ("", "ultralytics"):   # Faster R-CNN, RF-DETR, ...: PyTorch (OpenVINO chỉ cho YOLO)
+        if cfg.framework not in ("", "ultralytics"):   # Faster R-CNN, RF-DETR, ...: gatecount/detectors.py (RF-DETR tự chạy OpenVINO khi device intel:*)
             from gatecount.detectors import load_external
             self.model = load_external(cfg.framework, cfg.weights, cfg.class_names or {}, cfg.model_options)
             self.cmap = ClassMap(self.model.names)

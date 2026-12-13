@@ -140,3 +140,57 @@ models:
     unseen: "toàn bộ dữ liệu của trường"
     test: {D3: 0.372, D3_high: 0.505, D7_day: 0.534, D7_dusk: 0.506, D7_night: 0.490, C8: 0.821}
     note: "Mốc dưới, kiến trúc YOLO26s. Tốt nhất ở D7 sáng và C8 tầng hầm trong các model zero-shot."
+
+  # Faster R-CNN do nhóm 4 tự cài đặt (không phải model của torchvision), nên đi nhánh framework: custom với adapter
+  # nhiều file ở adapters/frcnn_vgg16/. Thứ tự lớp KHÁC các model YOLO: adapter tự kiểm tra khớp với `classes` dưới đây.
+  # Ngưỡng thật đặt theo lớp (options.conf_per_class, F1 trên val gate_v2); adapter lọc ở max(conf giao diện, ngưỡng lớp).
+  # conf = 0.125 = ngưỡng thấp nhất trong ba lớp: kéo conf xuống dưới 0.125 không đổi gì; kéo lên thì nâng ngưỡng
+  # mở track của ByteTrack cho cả ba lớp.
+  - key: frcnn-vgg16
+    name: "frcnn-vgg16 · Faster R-CNN VGG16 (nhóm 4 tự cài đặt) · D3 + D7 (700 ảnh)"
+    weights: weights/frcnn_vgg16_ft_soict.pt
+    arch: Faster R-CNN VGG16 stride 8, không FPN (tự cài đặt, không dùng torchvision.models.detection)
+    init: SoICT-24 pretrained (fine-tune)
+    imgsz: 1000
+    conf: 0.125
+    train_data: "700 ảnh gate_v2 (480 D3 + 220 D7), 6.000 bước trên checkpoint SoICT-24"
+    val_data: "155 ảnh gate_v2 (v5 phút 8-10, v10, v16)"
+    unseen: "C8 tầng hầm, D3 góc cao (v12)"
+    test: {D3: 0.333, D3_high: 0.382, C8: 0.477}
+    note: >-
+      Phương án đối chứng hai giai đoạn (R-CNN), thua exp06 ở mọi cảnh; không dùng để thay exp06. Số test chấm bằng
+      công cụ của nhánh R-CNN, không phải model.val, nên chỉ so được xu hướng với các model YOLO. Ảnh vào mạng
+      1000 x 562 (cạnh dài 1000). Chậm: khoảng 1,5 s/frame trên CPU.
+    framework: custom
+    classes: {0: person, 1: motorbike, 2: bicycle}   # KHÁC thứ tự các model YOLO (0 person, 1 bicycle, 2 motorbike)
+    options:
+      adapter: "adapters/frcnn_vgg16/adapter.py:FasterRCNNVGG16"
+      conf_per_class: {person: 0.225, motorbike: 0.300, bicycle: 0.125}
+      nms_iou: 0.3
+
+  # RF-DETR Large (gói rfdetr 1.13, pip install rfdetr). Id lớp lấy từ checkpoint: 0 bicycle, 1 motorbike, 2 person
+  # (KHÁC YOLO và khác ví dụ Roboflow trong docs); code tự đối chiếu với `classes` dưới đây khi nạp.
+  # Lúc train ảnh đã tô đen ngoài ROI rồi cắt sát vùng không đen (tight_crop): bật "tô đen ngoài ROI" để giống lúc train.
+  # Ngưỡng theo lớp chọn trên val (tối đa F1 - 0.15 x sai số đếm chuẩn hóa); conf = ngưỡng lớp thấp nhất (bicycle).
+  # Chọn thiết bị GPU Intel: tự export OpenVINO (một lần, work/ov/) và chạy trên GPU Intel.
+  - key: rfdetr-large
+    name: "rfdetr-large · RF-DETR Large 704 · D3 + D7 (645 ảnh)"
+    weights: weights/rfdetr_large_ds_v2.pth
+    arch: RF-DETR Large (DINOv2 windowed small, decoder 4 lớp, 300 query, không NMS), ảnh 704 x 704
+    init: COCO pretrained (rf-detr-large-2026, fine-tune)
+    imgsz: 704
+    conf: 0.35
+    train_data: "645 ảnh hust-traffic-cnt1 V2 (D3: v1-v4, v8, v10; D7: v11 sáng, v15 chạng vạng), cắt sát vùng ROI"
+    val_data: "210 ảnh (D3: v5, v7; D7 tối đông: v16)"
+    unseen: "C8 tầng hầm (v13, v14), D3 góc cao (v12)"
+    note: >-
+      Run rfdetr_large_704_tight_ds_v2, epoch tốt nhất 57. Test V2 (320 ảnh v6, v9, v12, v13, v14, cùng các video test
+      của exp06) chấm bằng công cụ của rfdetr, ba lớp: mAP50-95 0.599, mAP50 0.842; chưa có số tách theo cảnh như
+      các model khác, nên chưa so trực tiếp được. Chia train/val khác gate_v2 (v5, v7 nằm ở val). Khoảng
+      0,45 s/frame trên CPU, 0,17 s/frame trên GPU Intel (OpenVINO).
+    framework: rfdetr
+    classes: {0: bicycle, 1: motorbike, 2: person}   # theo checkpoint; KHÁC thứ tự các model YOLO
+    options:
+      variant: RFDETRLarge
+      tight_crop: true
+      conf_per_class: {person: 0.45, motorbike: 0.40, bicycle: 0.35}

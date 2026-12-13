@@ -1,7 +1,7 @@
 # Giao diện demo: đếm người & phương tiện bằng YOLO
 
 Tài liệu gồm hai phần:
-- **Phần A — Hướng dẫn sử dụng.** Phần này cũng hiện trong tab "❓ Hướng dẫn" của giao diện.
+- **Phần A — Hướng dẫn sử dụng.** Phần này cũng hiện trong tab "Hướng dẫn" của giao diện.
 - **Phần B — Chi tiết kỹ thuật.** Logic đếm, 17 tình huống, kết quả kiểm chứng, CLI.
 
 Cài đặt trên máy mới (cho các bạn trong nhóm): xem [`docs/team_setup.md`](team_setup.md).
@@ -32,15 +32,17 @@ Khi cửa sổ lệnh hiện `Running on local URL: http://127.0.0.1:7860`, mở
 - **Giữ cửa sổ lệnh mở** trong lúc dùng; bấm **Ctrl + C** để tắt.
 - Giao diện chỉ chạy trên máy của bạn: không có link chia sẻ, video không rời khỏi máy.
 
-### A2. Bốn bước sử dụng
+### A2. Các bước sử dụng
 
-1. **Cột trái, mục ① Model:** chọn model. Mở "Thông tin model" để xem model được train trên dữ liệu nào: **D3** = cổng trường, **D7** = nhà giữ xe, **C8** = tầng hầm. Mục này cũng ghi model chưa từng thấy cảnh nào, và điểm test của từng cảnh. Mặc định là **exp06**, model tốt nhất.
-2. **Mục ② Video:** chọn video trong thư mục `video/`, hoặc kéo thả một video vào. Video có dấu **★** đã có **cấu hình gợi ý**: chọn là có ngay vạch đếm, ROI, k, c, m (xem mục A3b và A7). Nếu bạn đã từng bấm **💾 Lưu cấu hình** cho video đó thì giao diện nạp bản bạn đã lưu.
-3. **Mục ③ Thiết bị & tốc độ:** để "Tự động". Máy có GPU sẽ tự dùng GPU. Bấm **"Áp dụng cấu hình gợi ý"** để có thông số chạy mượt cho máy của bạn.
-4. **Bên phải, chọn tab:**
-   - **① Vẽ vạch:** chọn frame bằng thanh trượt, rồi click **2 điểm** trên ảnh để tạo **vạch đếm**. Mũi tên vàng chỉ phía **VÀO**; bấm "⇄ Đảo chiều" nếu muốn đổi. Có thể vẽ thêm **ROI** (vùng quan tâm, nhiều điểm) hoặc bấm "Nạp ROI có sẵn".
-   - **② Mật độ:** bấm **▶ Chạy**. Giao diện đếm số người, xe máy, xe đạp **có trong từng frame**.
-   - **③ Lưu lượng:** bấm **▶ Chạy**. Giao diện đếm số **lượt đi qua vạch** theo chiều VÀO và RA.
+Giao diện có 5 tab: **Cấu hình**, **Vẽ vạch**, **Mật độ**, **Lưu lượng**, **Hướng dẫn**.
+
+1. **Tab Cấu hình, khung Model:** chọn model (danh sách ghi Model 1, 2, 3…). Mở "Thông tin model" để xem tên đầy đủ và model được train trên dữ liệu nào: **D3** = cổng trường, **D7** = nhà giữ xe, **C8** = tầng hầm. Mục này cũng ghi model chưa từng thấy cảnh nào, và điểm test của từng cảnh. Mặc định là **Model 1 (exp06)**, model tốt nhất. Ngay dưới là conf, đoạn video cần chạy và **Tùy chọn hiển thị**.
+2. **Khung Video:** chọn video trong thư mục `video/`, hoặc kéo thả một video vào. Video có dấu **★** đã có **cấu hình gợi ý**: chọn là có ngay vạch đếm, ROI, k, c, m (xem mục A3b và A7). Nếu bạn đã từng bấm **Lưu cấu hình** cho video đó thì giao diện nạp bản bạn đã lưu.
+3. **Khung Thiết bị và tốc độ:** để "Tự động". Máy có GPU sẽ tự dùng GPU; mở "Chi tiết thiết bị" để xem tên đầy đủ. Bấm **"Áp dụng gợi ý cho thiết bị"** để có thông số chạy mượt cho máy của bạn.
+4. **Các tab còn lại:**
+   - **Vẽ vạch:** chọn frame bằng thanh trượt, rồi click **2 điểm** trên ảnh để tạo **vạch đếm**. Mũi tên vàng chỉ phía **VÀO**; bấm "⇄ Đảo chiều" nếu muốn đổi. Có thể vẽ thêm **ROI** (vùng quan tâm, nhiều điểm) hoặc bấm "Nạp ROI có sẵn".
+   - **Mật độ:** bấm **▶ Chạy**. Giao diện đếm số người, xe máy, xe đạp **có trong từng frame**.
+   - **Lưu lượng:** bấm **▶ Chạy**. Giao diện đếm số **lượt đi qua vạch** theo chiều VÀO và RA.
    
    Có thể bấm **⏸ Tạm dừng** bất cứ lúc nào để xem kỹ, đổi thông số, rồi **▶ Chạy tiếp** từ đúng chỗ đó (mục A3b). Khi chạy hết, hoặc khi bấm **⏹ Kết thúc**, **video kết quả tự phát lại mượt** ở cuối tab, kèm file CSV để tải về.
 
@@ -60,16 +62,16 @@ Khi cửa sổ lệnh hiện `Running on local URL: http://127.0.0.1:7860`, mở
 | **Hiện ID / vết / conf** | Vẽ số ID của track, đường đi gần đây, điểm tin cậy lên ảnh | Tắt bớt nếu ảnh rối |
 | **Tạo video phát lại** | Ghi video kết quả (H.264) để xem lại mượt khi xong | Bật |
 | **Frame dùng để vẽ** | Frame làm nền để vẽ vạch và ROI. Khi bật bù rung, đây cũng là mốc để căn camera | Chọn frame nhìn rõ lối đi |
-| **k** (tab ③) | Track phải xuất hiện ít nhất k frame xử lý thì lượt qua vạch mới được tính. Lọc các box chớp nháy | Theo gợi ý của video (★), thường 0,8–1,5 s. Dòng dưới các ô ghi k, c đổi ra **giây** |
-| **c** (tab ③) | Điểm chân phải ở phía bên kia ít nhất c frame liên tiếp thì mới xác nhận là đã qua | Theo gợi ý, 0,2–0,3 s (2–3 frame ở 10 frame xử lý/giây). Không đặt 1 frame: như vậy là bỏ bước xác nhận |
-| **m** (tab ③) | Nửa bề rộng **dải trễ** (vùng tô vàng quanh vạch), tính bằng px. Đứng trong dải thì chưa tính là đã qua | Theo gợi ý; 0 = tự động (1% chiều cao ảnh, khoảng 11 px ở video 1080p) |
-| **Bù rung camera** (tab ③) | Camera cầm tay hoặc chân máy bị trôi thì vạch được dời theo cảnh, nên vẫn nằm đúng chỗ | Bật với video của nhóm (camera có trôi) |
+| **k** (tab Lưu lượng) | Track phải xuất hiện ít nhất k frame xử lý thì lượt qua vạch mới được tính. Lọc các box chớp nháy | Theo gợi ý của video (★), thường 0,8–1,5 s. Dòng dưới các ô ghi k, c đổi ra **giây** |
+| **c** (tab Lưu lượng) | Điểm chân phải ở phía bên kia ít nhất c frame liên tiếp thì mới xác nhận là đã qua | Theo gợi ý, 0,2–0,3 s (2–3 frame ở 10 frame xử lý/giây). Không đặt 1 frame: như vậy là bỏ bước xác nhận |
+| **m** (tab Lưu lượng) | Nửa bề rộng **dải trễ** (vùng tô vàng quanh vạch), tính bằng px. Đứng trong dải thì chưa tính là đã qua | Theo gợi ý; 0 = tự động (1% chiều cao ảnh, khoảng 11 px ở video 1080p) |
+| **Bù rung camera** (tab Lưu lượng) | Camera cầm tay hoặc chân máy bị trôi thì vạch được dời theo cảnh, nên vẫn nằm đúng chỗ | Bật với video của nhóm (camera có trôi) |
 
 **k và c đếm theo frame xử lý, nên phụ thuộc stride.** k = 5 frame là 0,5 s nếu xử lý 10 frame mỗi giây, nhưng chỉ 0,08 s nếu máy GPU mạnh xử lý 60 frame mỗi giây. Vì vậy khi bạn đổi stride (hoặc bấm "Áp dụng cấu hình gợi ý"), giao diện **tự đổi k, c** để giữ nguyên số giây.
 
 ### A3b. Tạm dừng, chạy tiếp, đổi thông số khi đang chạy; nút Lưu / Khôi phục
 
-**Các nút điều khiển** (mỗi tab ② và ③ có một bộ riêng; hai tab chạy độc lập, không dừng lẫn nhau):
+**Các nút điều khiển** (mỗi tab Mật độ và Lưu lượng có một bộ riêng; hai tab chạy độc lập, không dừng lẫn nhau):
 
 | Nút | Làm gì |
 |---|---|
@@ -79,13 +81,13 @@ Khi cửa sổ lệnh hiện `Running on local URL: http://127.0.0.1:7860`, mở
 | **⏹ Kết thúc** | Kết thúc lần chạy (khi đang chạy hoặc đang tạm dừng): đóng video kết quả, ghi file cuối. Video phát lại hiện ngay |
 | **↻ Chạy lại từ đầu** | Nút ▶ Chạy đổi thành nút này khi có lần chạy đang chạy hoặc tạm dừng. Bấm vào thì lần cũ được kết thúc gọn (file vẫn ghi đủ) và chạy lại **từ đầu** với các thông số đang hiển thị |
 
-**Đổi thông số khi đang chạy.** Mỗi ô có một ký hiệu:
+**Đổi thông số khi đang chạy.** Ô không có ký hiệu thì áp dụng ngay; ô có ký hiệu áp dụng như sau:
 
 | Ký hiệu | Ô | Áp dụng thế nào |
 |---|---|---|
-| **⚡ áp dụng ngay** | Số ảnh hiển thị mỗi giây, Phát đúng tốc độ video, Hiện ID / vết / conf | Ngay ở frame tiếp theo, không cần dừng. Chỉ đổi **phần xem**, không đổi kết quả |
-| **↻ đếm lại** | k, c, m, vạch, ROI (tab ③) | Khi bấm Chạy tiếp: **đếm lại từ đầu** bằng quỹ đạo đã lưu trong bộ nhớ, mất vài giây, **không chạy lại model**. Kết quả giống hệt như chạy từ đầu với giá trị mới, vì tracker (gắn ID) không phụ thuộc các thông số này |
-| **↻ từ chỗ dừng** | Model, thiết bị, imgsz, stride, conf, độ dài, tô đen ROI, tạo video, bù rung; ROI ở tab ② | Khi bấm Chạy tiếp: áp dụng **từ chỗ dừng trở đi**; phần đã chạy giữ kết quả cũ. Tracker vẫn giữ nguyên nên các xe không bị đổi ID khi đổi model |
+| **(không ký hiệu) áp dụng ngay** | Số ảnh hiển thị mỗi giây, Phát đúng tốc độ video, Hiện ID / vết / conf | Ngay ở frame tiếp theo, không cần dừng. Chỉ đổi **phần xem**, không đổi kết quả |
+| **↻ đếm lại** | k, c, m, vạch, ROI (tab Lưu lượng) | Khi bấm Chạy tiếp: **đếm lại từ đầu** bằng quỹ đạo đã lưu trong bộ nhớ, mất vài giây, **không chạy lại model**. Kết quả giống hệt như chạy từ đầu với giá trị mới, vì tracker (gắn ID) không phụ thuộc các thông số này |
+| **↻ từ chỗ dừng** | Model, thiết bị, imgsz, stride, conf, độ dài, tô đen ROI, tạo video, bù rung; ROI ở tab Mật độ | Khi bấm Chạy tiếp: áp dụng **từ chỗ dừng trở đi**; phần đã chạy giữ kết quả cũ. Tracker vẫn giữ nguyên nên các xe không bị đổi ID khi đổi model |
 | **⟲ chỉ khi chạy lại** | Bắt đầu, frame vẽ (mốc bù rung) | Không áp dụng được khi chạy tiếp, vì đổi chúng thì phần đã chạy mất ý nghĩa. Phải bấm ↻ Chạy lại từ đầu, hoặc trả lại giá trị cũ |
 
 Đổi một ô ↻ hoặc ⟲ khi đang chạy hay tạm dừng thì hiện **khung vàng** liệt kê ô đã đổi (ví dụ "k 15 → 8") và cách mỗi ô sẽ được áp dụng. Đang chạy thì lần chạy **vẫn dùng giá trị cũ** cho tới khi bấm ⏸ Tạm dừng rồi ▶ Chạy tiếp.
@@ -98,15 +100,15 @@ Khi cửa sổ lệnh hiện `Running on local URL: http://127.0.0.1:7860`, mở
 
 | Nút | Làm gì |
 |---|---|
-| **💾 Lưu cấu hình** | Lưu mọi ô, vạch, ROI và frame vẽ của video đang chọn vào `work/demo/saved/<tên video>.json`. Lần sau chọn video này, giao diện tự nạp lại đúng như vậy. Mỗi video một bản lưu; lưu lần nữa sẽ ghi đè |
+| **Lưu cấu hình** | Lưu mọi ô, vạch, ROI và frame vẽ của video đang chọn vào `work/demo/saved/<tên video>.json`. Lần sau chọn video này, giao diện tự nạp lại đúng như vậy. Mỗi video một bản lưu; lưu lần nữa sẽ ghi đè |
 | **↺ Khôi phục gợi ý** | Bỏ qua bản đã lưu, đưa mọi ô về **cấu hình gợi ý** của video (vạch, ROI, k, c, m) và của thiết bị (imgsz, stride, số ảnh hiển thị) |
 | **Áp dụng cấu hình gợi ý cho thiết bị này** | Chỉ đặt lại imgsz, stride, số ảnh hiển thị theo thiết bị (k, c tự đổi theo stride). Không đụng tới vạch |
 
-Khung xanh dưới mục ② cho biết cấu hình đang dùng lấy từ đâu: **★ gợi ý**, **💾 bạn đã lưu** (kèm thời điểm lưu), hoặc **mặc định** (video chưa có gợi ý, cần tự vẽ vạch).
+Khung xanh trong khung Video cho biết cấu hình đang dùng lấy từ đâu: **★ gợi ý**, **bạn đã lưu** (kèm thời điểm lưu), hoặc **mặc định** (video chưa có gợi ý, cần tự vẽ vạch).
 
 ### A4. Giải thích các số hiển thị
 
-**Tab ③ Lưu lượng**
+**Tab Lưu lượng**
 
 | Số | Ý nghĩa |
 |---|---|
@@ -120,7 +122,7 @@ Khung xanh dưới mục ② cho biết cấu hình đang dùng lấy từ đâu
 | **Nhật ký** | Mỗi lượt qua vạch một dòng: thời điểm (giây trong video), ID track, nhóm, chiều, có quay đầu không |
 | **Biểu đồ** | Số lượt cộng dồn theo thời gian của từng nhóm và từng chiều. Đường dốc nghĩa là dòng người hoặc xe đông |
 
-**Tab ② Mật độ**
+**Tab Mật độ**
 
 | Số | Ý nghĩa |
 |---|---|

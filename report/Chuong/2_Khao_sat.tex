@@ -1,0 +1,172 @@
+\documentclass[../main.tex]{subfiles}
+\begin{document}
+
+\section{Khảo sát hiện trạng}
+\label{section:2.1}
+
+\subsection*{Bối cảnh và nhu cầu thực tế}
+
+Đếm tay người và xe ở cổng trường tốn người và dễ sai khi xe đi thành cụm, nên đồ án dùng thị giác máy tính để phát hiện, theo vết và đếm tự động từ video.
+
+Đối với đồ án, hệ thống cần xử lý video giám sát từ trên cao tại cổng trường Đại học Bách khoa Hà Nội, tập trung vào ba nhóm đối tượng: người đi bộ, xe máy và xe đạp. Ngoài khả năng xử lý tự động, hệ thống cần cung cấp giao diện web để người dùng tải video, cấu hình thực nghiệm và theo dõi kết quả.
+
+\subsection*{Khảo sát các giải pháp và công nghệ liên quan}
+
+\textbf{a) Các mô hình phát hiện đối tượng}
+
+YOLO~\cite{redmon2016yolo} là dòng mô hình phát hiện một giai đoạn: chỉ một lượt lan truyền qua mạng là cho ra mọi hộp và lớp, nên đủ nhanh để xử lý video. Thư viện Ultralytics~\cite{jocher2023yolov8,ultralytics_docs} cung cấp các phiên bản YOLO mới (YOLOv8, YOLO11, YOLO26) cùng công cụ huấn luyện, đánh giá và theo vết.
+
+Các hướng khác gồm Faster R-CNN~\cite{ren2017faster} (hai giai đoạn: đề xuất vùng rồi phân loại), SSD~\cite{liu2016ssd} (một giai đoạn, dự đoán trên nhiều tỷ lệ đặc trưng) và các bộ phát hiện dạng transformer như DETR~\cite{carion2020detr}, RT-DETR~\cite{zhao2024rtdetr}, RF-DETR~\cite{robinson2025rfdetr}. Với video nhìn từ trên cao, chất lượng của mọi mô hình phụ thuộc nhiều vào việc dữ liệu huấn luyện có đủ đối tượng nhỏ và bị che khuất hay không.
+
+\textbf{b) Các thuật toán theo dõi nhiều đối tượng}
+
+Các thuật toán Multi-Object Tracking (MOT) giúp duy trì định danh đối tượng qua nhiều khung hình, hạn chế việc ghi nhận trùng lặp.
+
+Các thuật toán được khảo sát gồm SORT~\cite{bewley2016sort}, DeepSORT~\cite{wojke2017deepsort}, ByteTrack~\cite{zhang2022bytetrack}, BoT-SORT~\cite{aharon2022botsort} và OC-SORT~\cite{cao2023ocsort}. Chúng khác nhau ở thông tin dùng để ghép hộp giữa hai khung hình (chỉ vị trí, hay thêm đặc trưng ngoại hình), ở cách dùng hộp có độ tin cậy thấp và ở cách xử lý khi đối tượng bị che. Ultralytics tích hợp sẵn ByteTrack và BoT-SORT~\cite{ultralytics_tracking}.
+
+\textbf{c) Các phương pháp đếm đối tượng}
+
+Hai phương pháp chính được xem xét:
+\begin{itemize}
+    \item Line Counting: ghi nhận đối tượng khi quỹ đạo của nó cắt một đường tham chiếu.
+    \item Region Counting: xác định đối tượng đi vào, đi ra hoặc đang có mặt trong một vùng quan sát.
+\end{itemize}
+Directional Counting bổ sung chiều di chuyển cho một trong hai cách trên. Thư viện Roboflow Supervision cung cấp các công cụ LineZone và PolygonZone phục vụ những phương pháp này~\cite{supervision_counting}. Ultralytics cũng hỗ trợ đếm đối tượng dựa trên đường và vùng cấu hình~\cite{ultralytics_counting}.
+
+\textbf{d) Các công cụ xử lý video}
+
+OpenCV được sử dụng để đọc, trích xuất, xử lý và ghi video đầu ra. NumPy và Pandas hỗ trợ xử lý dữ liệu, tổng hợp và xuất kết quả thống kê.
+
+\subsection*{So sánh và đánh giá các giải pháp}
+
+Qua khảo sát, các phương pháp có những đặc điểm chính sau:
+
+\begin{table}[ht]
+\centering
+\small
+\caption{So sánh các mô hình phát hiện đối tượng}
+\label{tab:detection_comparison}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.64\hsize\raggedright\arraybackslash}X|>{\hsize=1.18\hsize\raggedright\arraybackslash}X|>{\hsize=1.18\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Phương pháp} & \textbf{Ưu điểm} & \textbf{Hạn chế} \\
+\hline
+YOLO & Tốc độ cao, phù hợp xử lý video. & Phụ thuộc dữ liệu huấn luyện. \\
+\hline
+Faster R-CNN & Độ chính xác tốt. & Chi phí tính toán cao. \\
+\hline
+SSD & Kiến trúc gọn, suy luận nhanh. & Hạn chế với đối tượng nhỏ. \\
+\hline
+RT-DETR & Khai thác thông tin ngữ cảnh. & Cần đánh giá tài nguyên triển khai. \\
+\hline
+\end{tabularx}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\small
+\caption{So sánh các thuật toán theo dõi đối tượng}
+\label{tab:tracking_comparison}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.56\hsize\raggedright\arraybackslash}X|>{\hsize=1.24\hsize\raggedright\arraybackslash}X|>{\hsize=1.19\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Thuật toán} & \textbf{Ưu điểm} & \textbf{Hạn chế} \\
+\hline
+SORT & Đơn giản, tốc độ cao. & Dễ mất ID khi che khuất. \\
+\hline
+DeepSORT & Hỗ trợ nhận dạng qua đặc trưng ngoại hình. & Tốn thêm tài nguyên tính toán. \\
+\hline
+ByteTrack & Tận dụng nhiều mức độ tin cậy phát hiện. & Phụ thuộc chất lượng phát hiện. \\
+\hline
+BoT-SORT & Hỗ trợ bù chuyển động và nhận dạng ngoại hình. & Cấu hình phức tạp hơn. \\
+\hline
+OC-SORT & Cải thiện quỹ đạo dựa trên quan sát thực tế. & Vẫn bị ảnh hưởng bởi che khuất. \\
+\hline
+\end{tabularx}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\small
+\caption{So sánh các phương pháp đếm đối tượng}
+\label{tab:counting_comparison}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.68\hsize\raggedright\arraybackslash}X|>{\hsize=1.16\hsize\raggedright\arraybackslash}X|>{\hsize=1.16\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Phương pháp} & \textbf{Ưu điểm} & \textbf{Hạn chế} \\
+\hline
+Line Counting & Dễ thống kê lượt qua và hướng di chuyển. & Phụ thuộc vị trí đường đếm. \\
+\hline
+Region Counting & Linh hoạt về khu vực giám sát. & Cần tránh đếm trùng trong vùng. \\
+\hline
+Directional Counting & Phân loại lưu lượng theo hướng. & Cần thông tin quỹ đạo chính xác. \\
+\hline
+\end{tabularx}
+\end{table}
+
+Không phương án nào tốt nhất cho mọi loại dữ liệu, nên mô hình phát hiện được chọn bằng thực nghiệm trên dữ liệu cổng trường (Chương~4). Với theo vết, nhóm chọn ByteTrack vì được tích hợp sẵn, không cần mạng trích đặc trưng ngoại hình và tận dụng được hộp độ tin cậy thấp ở cảnh che khuất; việc so sánh với các tracker khác được để lại làm hướng phát triển (Mục~\ref{section:4.5}).
+
+\subsection*{Nhu cầu và yêu cầu đối với hệ thống}
+
+Hệ thống cần đáp ứng các nhu cầu chính:
+
+\begin{itemize}
+    \item Tải video và kiểm tra dữ liệu đầu vào.
+    \item Lựa chọn mô hình phát hiện và thuật toán theo dõi.
+    \item Thiết lập đường đếm hoặc vùng đếm trực tiếp trên video.
+    \item Phát hiện, phân loại và theo dõi ba nhóm đối tượng.
+    \item Thống kê số lượt di chuyển theo nhóm và hướng.
+    \item Hiển thị video xử lý và kết quả thống kê.
+    \item Xuất dữ liệu dưới định dạng CSV hoặc Excel.
+\end{itemize}
+
+Các chức năng này được gom vào một ứng dụng web để người dùng thao tác trực tiếp trên video mà không cần viết lệnh.
+
+\section{Tổng quan chức năng}
+\label{section:2.2}
+
+Hệ thống gồm các chức năng: tải video; chọn mô hình phát hiện; vẽ vạch đếm và vùng quan tâm; chạy phát hiện, theo vết và đếm; hiển thị video kết quả cùng số đếm; xuất số liệu. Chương~5 đối chiếu từng chức năng với hệ thống đã xây dựng (Bảng~\ref{tab:requirements}).
+
+\section{Yêu cầu đối với mô hình và thực nghiệm}
+\label{section:2.3}
+
+Trọng tâm của đồ án là mô hình học sâu, nên các yêu cầu dưới đây tập trung vào chất lượng phát hiện, theo vết, tốc độ xử lý và cách đánh giá.
+
+\subsection*{Yêu cầu về khả năng phát hiện đối tượng}
+
+\begin{itemize}
+    \item Phát hiện và phân loại được ba nhóm đối tượng: người đi bộ, xe máy và xe đạp.
+    \item Hạn chế bỏ sót và phát hiện nhầm đối tượng, đặc biệt trong điều kiện đối tượng có kích thước nhỏ hoặc bị che khuất.
+    \item Hoạt động được trên video quay từ trên cao, nơi đối tượng ở xa chỉ cao vài chục điểm ảnh.
+\end{itemize}
+
+\subsection*{Yêu cầu về khả năng theo dõi đối tượng}
+
+\begin{itemize}
+    \item Duy trì định danh đối tượng ổn định qua các khung hình liên tiếp.
+    \item Hạn chế mất ID và thay đổi ID khi các đối tượng di chuyển gần nhau hoặc bị che khuất.
+    \item Cho quỹ đạo đủ liền mạch để bộ đếm không đếm trùng hoặc bỏ sót.
+\end{itemize}
+
+\subsection*{Yêu cầu về hiệu năng}
+
+\begin{itemize}
+    \item Xử lý được video trên máy tính cá nhân, kể cả máy không có GPU rời.
+    \item Ghi nhận thời gian suy luận và tốc độ xử lý khung hình (FPS) của từng phương án.
+    \item So sánh được độ chính xác và tốc độ của các mô hình trên cùng phần cứng.
+\end{itemize}
+
+\subsection*{Yêu cầu về khả năng đánh giá thực nghiệm}
+
+\begin{itemize}
+    \item Hỗ trợ thử nghiệm và so sánh nhiều mô hình phát hiện, thuật toán theo dõi trên cùng tập dữ liệu.
+    \item Ghi lại cấu hình và tham số của từng lần thực nghiệm để có thể chạy lại và đối chiếu.
+    \item Đánh giá mô hình phát hiện bằng Precision, Recall, F1, mAP và tốc độ xử lý (FPS).
+    \item Đánh giá thuật toán theo vết qua khả năng giữ định danh (IDF1, số lần đổi ID) khi có nhãn phù hợp.
+    \item Đối chiếu số đếm của hệ thống với số đếm tay để đo sai số đếm.
+\end{itemize}
+
+\textbf{Kết chương}
+
+Chương này đã khảo sát các phương pháp phát hiện, theo vết và đếm đối tượng trong video cùng ưu, nhược điểm của từng phương pháp. Từ đó, đồ án chọn mô hình phát hiện bằng thực nghiệm trên video cổng trường, dùng ByteTrack để theo vết và tự viết quy tắc đếm qua vạch. Các yêu cầu về độ chính xác, khả năng giữ định danh và tốc độ xử lý nêu ở chương này được đối chiếu với hệ thống đã xây dựng ở Chương~5.
+
+
+
+\end{document}

@@ -14,7 +14,7 @@ Chạy / tạm dừng / chạy tiếp (mỗi tab một lần chạy riêng, hai 
   ▶ Chạy · ⏸ Tạm dừng (giữ nguyên tracker, bộ đếm, vị trí video) · ▶ Chạy tiếp · ⏹ Kết thúc (đóng video kết quả)
   · ↻ Chạy lại từ đầu.
 Đổi thông số khi đang chạy:
-  - ⚡ áp dụng ngay (chỉ ảnh hưởng phần xem): số ảnh hiển thị/giây, phát đúng tốc độ, hiện ID / vết / conf.
+  - áp dụng ngay (ô không ký hiệu, chỉ ảnh hưởng phần xem): số ảnh hiển thị/giây, phát đúng tốc độ, hiện ID / vết / conf.
   - ↻ áp dụng khi ▶ Chạy tiếp:
       k, c, m, vạch, ROI (tab Lưu lượng): đếm lại từ đầu bằng quỹ đạo đã lưu (không chạy lại model);
       model, thiết bị, imgsz, stride, conf, độ dài, bù rung, tô đen ROI, ghi video: từ chỗ dừng trở đi.
@@ -43,9 +43,10 @@ import pandas as pd  # noqa: E402
 from gatecount.analyzer import (CLASS_VI, CountJob, DetectJob, RunConfig, draw_line, draw_roi, preset_roi,  # noqa: E402
                                 read_frame, resize_w, video_meta)
 from gatecount.counting import GROUP_VI, GROUPS, Line  # noqa: E402
+from gatecount.detectors import supports_openvino  # noqa: E402
 from gatecount.devices import detect_devices, resolve_device, suggest  # noqa: E402
 from gatecount.models import ModelSpec, load_registry  # noqa: E402
-from gatecount.presets import (frames_for, load_presets, load_user, preset_for, save_user, saved_path,  # noqa: E402
+from gatecount.presets import (frames_for, load_presets, load_user, preset_for, save_user,  # noqa: E402
                                seconds_for)  # noqa: E402
 
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
@@ -67,7 +68,7 @@ SESS: dict[tuple[str, str], dict] = {}   # {"token","state","job","vals","dev_la
 TOKEN: dict[tuple[str, str], int] = {}
 STOP: dict[tuple[str, str], int] = {}
 FINISH: dict[tuple[str, str], int] = {}
-LIVE: dict[str, dict] = {}       # thông số ⚡ áp dụng ngay, vòng lặp đọc mỗi frame
+LIVE: dict[str, dict] = {}       # thông số áp dụng ngay, vòng lặp đọc mỗi frame
 ACTIVE = ("loading", "running", "paused")
 
 # Tên các ô điều khiển, đúng thứ tự `params` trong build_ui (hàm chạy nhận theo thứ tự này).
@@ -85,30 +86,192 @@ LABEL = {"model": "model", "custom": "file .pt", "device": "thiết bị", "imgs
          "save_video": "tạo video phát lại", "k": "k", "confirm": "c", "margin": "m", "stabilize": "bù rung",
          "line": "vạch", "roi": "ROI", "frame_idx": "frame vẽ (mốc bù rung)"}
 
+# ---------------------------------------------------------------------- giao diện: màu, chữ
+# Ý tưởng: mặt đường. Nền xám nhựa đường / bê tông, một màu nhấn duy nhất là vàng sơn vạch kẻ đường (trùng màu vạch
+# đếm vẽ trên video), xanh lá = VÀO, cam = RA, xanh dương biển chỉ dẫn = RÒNG / thông tin. Chữ Overpass: họ chữ
+# dựng theo kiểu chữ biển báo giao thông (Highway Gothic), có đủ dấu tiếng Việt; không tải được thì dùng Segoe UI.
+YELLOW, ASPHALT, SIGN_BLUE = "#F2C230", "#1E2221", "#1F5AA6"
+THEME = gr.themes.Base(
+    primary_hue=gr.themes.Color(c50="#FFF9E0", c100="#FDF0B8", c200="#FAE38A", c300="#F7D65C", c400="#F4CB3F",
+                                c500=YELLOW, c600="#D9A916", c700="#B08510", c800="#87650D", c900="#5E460A",
+                                c950="#3D2D06"),
+    neutral_hue=gr.themes.Color(c50="#F4F5F4", c100="#E9EBEA", c200="#C9CECC", c300="#B9BEBC", c400="#8D9391",
+                                c500="#6A706E", c600="#4E5452", c700="#3A3F3E", c800="#2A2E2D", c900=ASPHALT,
+                                c950="#151817"),
+    font=[gr.themes.GoogleFont("Overpass", weights=(400, 600, 800)), "Segoe UI", "system-ui", "sans-serif"],
+    font_mono=[gr.themes.GoogleFont("Overpass", weights=(400, 600, 800)), "Segoe UI", "sans-serif"],  # bảng số liệu
+    radius_size=gr.themes.sizes.radius_sm,
+).set(
+    body_background_fill="#ECEEED", body_background_fill_dark="#151817",
+    body_text_color=ASPHALT, body_text_color_dark="#E6E8E7",
+    body_text_color_subdued="*neutral_500", body_text_color_subdued_dark="*neutral_400",
+    background_fill_primary="#FFFFFF", background_fill_primary_dark="#1E2221",
+    background_fill_secondary="#F6F7F6", background_fill_secondary_dark="#232726",
+    block_background_fill="#FFFFFF", block_background_fill_dark="#1E2221",
+    block_border_color="#C9CECC", block_border_color_dark="#2F3433",
+    border_color_primary="#D6D9D8", border_color_primary_dark="#2F3433",
+    block_shadow="none", block_shadow_dark="none", block_radius="6px",
+    block_label_background_fill="transparent", block_label_background_fill_dark="transparent",
+    block_label_border_width="0px", block_label_text_color="*neutral_600", block_label_text_color_dark="*neutral_400",
+    block_title_text_color="*neutral_700", block_title_text_color_dark="*neutral_300", block_title_text_weight="600",
+    block_info_text_color="*neutral_500", block_info_text_color_dark="*neutral_400",
+    input_background_fill="#EEF4FB", input_background_fill_dark="#262A29",
+    input_background_fill_focus="#FFFFFF",
+    input_border_color="#A9C2E3", input_border_color_dark="#3A3F3E", input_border_width="1px",
+    input_border_color_hover="#1F5AA6",
+    input_border_color_focus=ASPHALT, input_border_color_focus_dark=YELLOW,
+    button_large_radius="4px", button_small_radius="4px", button_medium_radius="4px",
+    button_primary_background_fill=YELLOW, button_primary_background_fill_dark=YELLOW,
+    button_primary_background_fill_hover="#E4B21E", button_primary_background_fill_hover_dark="#E4B21E",
+    button_primary_border_color="#D9A916", button_primary_border_color_dark="#D9A916",
+    button_primary_text_color=ASPHALT, button_primary_text_color_dark=ASPHALT,
+    button_secondary_background_fill="#FFFFFF", button_secondary_background_fill_dark="#262A29",
+    button_secondary_background_fill_hover="#EEF4FB", button_secondary_background_fill_hover_dark="#2F3433",
+    button_secondary_border_color="#A9C2E3", button_secondary_border_color_dark="#3A3F3E",
+    button_secondary_text_color=SIGN_BLUE, button_secondary_text_color_dark="#E6E8E7",
+    button_cancel_background_fill="#FFFFFF", button_cancel_text_color=ASPHALT,
+    color_accent=YELLOW, color_accent_soft="*primary_100", color_accent_soft_dark="#3A3212",
+    slider_color=YELLOW, slider_color_dark=YELLOW, loader_color=YELLOW, loader_color_dark=YELLOW,
+    checkbox_background_color_selected=ASPHALT, checkbox_background_color_selected_dark="#B08510",
+    checkbox_border_color_selected=ASPHALT, checkbox_border_color_selected_dark="#B08510",
+    checkbox_label_background_fill_selected="*primary_100", checkbox_label_background_fill_selected_dark="#3A3212",
+    checkbox_label_border_color_selected="*primary_600",
+    link_text_color=SIGN_BLUE, link_text_color_dark="#8DB0DD",
+    table_even_background_fill="#F6F7F6", table_even_background_fill_dark="#232726",
+    table_odd_background_fill="#FFFFFF", table_odd_background_fill_dark="#1E2221",
+)
+
+# Giao diện chỉ dùng theme sáng: bỏ lớp "dark" mà Gradio thêm theo cài đặt hệ điều hành.
+FORCE_LIGHT = """() => {
+  const fix = () => document.querySelectorAll('.dark').forEach(e => e.classList.remove('dark'));
+  fix();
+  const mo = new MutationObserver(fix);
+  [document.documentElement, document.body].forEach(e => mo.observe(e, {attributes: true, attributeFilter: ['class']}));
+}"""
+
 CSS = """
-.step-title {font-weight: 700; font-size: 1.05rem; margin: 6px 0 2px 0;}
-.kpis {display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 4px 0 8px 0;}
-.kpi {border-radius: 10px; padding: 10px 12px; background: var(--block-background-fill);
-      border: 1px solid var(--border-color-primary);}
-.kpi .lbl {font-size: .85rem; opacity: .8;}
-.kpi .val {font-size: 1.7rem; font-weight: 700; line-height: 1.2;}
-.kpi .sub {font-size: .78rem; opacity: .7;}
-.kpi.in .val {color: #16a34a;} .kpi.out .val {color: #ea580c;} .kpi.net .val {color: #2563eb;}
-.status {font-size: .92rem; line-height: 1.5;}
-.bar {height: 8px; border-radius: 4px; background: var(--border-color-primary); overflow: hidden; margin: 4px 0;}
-.bar > div {height: 100%; background: #2563eb;}
-.warn {color: #b45309;}
-.pending {border-left: 4px solid #f59e0b; background: rgba(245, 158, 11, .10); padding: 8px 10px; border-radius: 6px;
-          margin: 4px 0;}
-.cfgsrc {font-size: .9rem; border-left: 4px solid #2563eb; background: rgba(37, 99, 235, .07); padding: 6px 10px;
-         border-radius: 6px;}
+.gradio-container {max-width: 1480px !important;}
+.gradio-container, .gradio-container * {font-variant-numeric: tabular-nums;}
+
+/* tiêu đề: dải nhựa đường, chữ ở giữa, mép dưới là vạch kẻ đường nét đứt màu vàng */
+.hdr {position: relative; background: #1E2221; border-radius: 8px; padding: 18px 24px 28px; overflow: hidden;
+      text-align: center;}
+.hdr::after {content: ""; position: absolute; left: 24px; right: 24px; bottom: 11px; height: 3px;
+             background: repeating-linear-gradient(90deg, #F2C230 0 40px, transparent 40px 64px);}
+.gradio-container .prose .hdr h1 {margin: 0; font-size: 1.75rem; line-height: 1.2; font-weight: 800; color: #FFFFFF;}
+.dark .hdr {box-shadow: inset 0 0 0 1px #2F3433;}
+
+/* 5 tab chính ngay dưới tiêu đề, ở giữa */
+.main-tabs > .tab-wrapper {justify-content: center; border-bottom: 1px solid var(--block-border-color);
+                           margin-bottom: 14px;}
+.main-tabs > .tab-wrapper .tab-container {justify-content: center;}
+.main-tabs button[role="tab"] {font-size: 1.02rem; font-weight: 600; padding: 10px 22px !important;}
+.main-tabs button[role="tab"][aria-selected="true"] {color: var(--body-text-color) !important;}
+.main-tabs button[role="tab"][aria-selected="true"]::after {height: 3px !important; background: #F2C230 !important;}
+
+/* khung (card): viền trên màu vàng, tiêu đề có số */
+.card {border: 1px solid var(--block-border-color) !important; border-top: 4px solid #F2C230 !important;
+       border-radius: 8px !important; background: var(--background-fill-secondary) !important; padding: 14px !important;
+       gap: 12px !important;}
+.card-title {display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.05rem;}
+.card-title .n {display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 4px;
+                background: #1E2221; color: #F2C230; font-size: .88rem; font-weight: 800;}
+.dark .card-title .n {background: #F2C230; color: #1E2221;}
+.card-title .mk {color: var(--body-text-color-subdued); font-weight: 600;}
+.cards {gap: 16px !important; margin-bottom: 4px;}
+.card > * {flex-grow: 0 !important;}
+.card > .row:last-child, .card > button:last-child {margin-top: auto !important;}
+.tools button {width: 100%;}
+.seg .wrap {display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 8px;}
+.seg .wrap label {justify-content: center;}
+.kpi {text-align: center;}
+
+/* dòng chữ phụ */
+.note {font-size: .85rem; line-height: 1.45; color: var(--body-text-color-subdued); padding: 0 2px;}
+.note p {margin: 0 !important;}
+
+/* ảnh khớp khung: rộng theo cột, cao theo đúng tỉ lệ khung hình, không còn dải trắng */
+.frame {padding: 0 !important; overflow: hidden;}
+.frame .image-container, .frame .image-frame, .frame button {height: auto !important; max-height: none !important;}
+.frame img {width: 100% !important; height: auto !important; max-height: none !important; object-fit: contain;
+            display: block;}
+
+/* khung chưa có nội dung thì ẩn (Gradio tách selector theo dấu phẩy: nối từng :not(:has(x))) */
+.slot .html-container {padding: 0 !important;}
+.slot:not(:has(.status)):not(:has(.pending)):not(:has(.panel)):not(:has(.cfgsrc)) {display: none !important;}
+.live:not(:has(img)) {display: none !important;}
+.tbl:has(.no-rows) {display: none !important;}
+.vid:not(:has(video)) {display: none !important;}
+.plot:not(:has(.vega-embed)) {display: none !important;}
+.files:not(:has(a)) {display: none !important;}
+
+/* bảng số đếm: mỗi nhóm một khung có tiêu đề, các ô chia bằng đường kẻ */
+.panel {display: flex; flex-wrap: wrap; gap: 12px;}
+.panel .grp {flex: 3 1 300px; border: 1px solid var(--block-border-color); border-radius: 8px;
+             background: var(--block-background-fill); overflow: hidden;}
+.panel .grp.total {flex: 1 1 140px;}
+.panel .gh {padding: 7px 14px; font-size: .85rem; font-weight: 700; background: var(--background-fill-secondary);
+            border-bottom: 1px solid var(--block-border-color); border-left: 4px solid #F2C230;}
+.panel .gh span {font-weight: 400; color: var(--body-text-color-subdued); margin-left: 4px;}
+.panel .cells {display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));}
+.kpi {padding: 10px 14px 12px;}
+.kpi + .kpi {border-left: 1px solid var(--block-border-color);}
+.kpi .lbl {font-size: .8rem; font-weight: 700; color: var(--body-text-color-subdued);}
+.kpi .val {font-size: 2rem; font-weight: 800; line-height: 1.1; margin-top: 2px;}
+.kpi .sub {font-size: .76rem; color: var(--body-text-color-subdued); margin-top: 2px;}
+.kpi.in .val {color: #2F7D4A;} .kpi.out .val {color: #C4561C;} .kpi.net .val {color: #1F5AA6;}
+.dark .kpi.in .val {color: #6CC48C;} .dark .kpi.out .val {color: #F08A52;} .dark .kpi.net .val {color: #8DB0DD;}
+
+/* trạng thái chạy */
+.status {font-size: .9rem; line-height: 1.5; padding: 10px 14px; border: 1px solid var(--block-border-color);
+         border-radius: 8px; background: var(--block-background-fill);}
+.status .row {display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px;}
+.status .dot {display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px;
+              vertical-align: 1px; background: #8D9391;}
+.status .dot.run {background: #F2C230; box-shadow: 0 0 0 3px rgba(242, 194, 48, .3);}
+.status .dot.ok {background: #2F7D4A;} .status .dot.pause {background: #1F5AA6;}
+.status .muted {color: var(--body-text-color-subdued);}
+.status .small {font-size: .8rem;}
+.bar {height: 5px; background: var(--neutral-200); overflow: hidden; margin: 8px 0 4px; border-radius: 3px;}
+.dark .bar {background: var(--neutral-700);}
+.bar > div {height: 100%; background: #F2C230; transition: width .4s linear;}
+.warn {color: #9A5B00; font-size: .85rem;} .dark .warn {color: #F0B860;}
+.pending {border-left: 4px solid #F2C230; background: rgba(242, 194, 48, .13); padding: 8px 12px;
+          border-radius: 0 4px 4px 0; font-size: .9rem; line-height: 1.5;}
+.pending ul {margin: 2px 0 0 18px;}
+.cfgsrc {font-size: .85rem; line-height: 1.45; border-left: 3px solid #1F5AA6; background: rgba(31, 90, 166, .07);
+         padding: 6px 10px; border-radius: 0 4px 4px 0;}
+.dark .cfgsrc {background: rgba(141, 176, 221, .1); border-left-color: #8DB0DD;}
+
+/* tên bảng, biểu đồ, khung kết quả: căn giữa, to và đậm */
+.tbl .header-row {position: relative; min-height: 40px; align-items: center;}
+.tbl .header-row .label {position: absolute; left: 0; right: 0; text-align: center; pointer-events: none;}
+.tbl .header-row .label p {font-size: 1.08rem !important; font-weight: 700 !important; color: var(--body-text-color) !important;}
+.tbl .header-row .toolbar {margin-left: auto;}
+.tbl table td, .tbl table th {font-size: .95rem !important;}
+.tbl table th {font-weight: 700 !important; background: #EEF4FB !important;}
+.plot svg .role-title-text text {font-size: 17px !important; font-weight: 700 !important;}
+.vid [data-testid="block-label"], .files [data-testid="block-label"] {position: relative !important; left: auto !important;
+    top: auto !important; width: 100%; justify-content: center; border: 0 !important; background: transparent !important;
+    font-size: 1.05rem !important; font-weight: 700 !important; color: var(--body-text-color) !important;
+    padding: 10px 0 4px !important;}
+.panel .gh {text-align: center; font-size: .95rem !important; border-left: 0 !important;
+            border-top: 3px solid #F2C230;}
+
+.guide {max-width: 90ch; margin: 0 auto;}
+.guide code, .guide pre {font-family: Consolas, ui-monospace, monospace !important;}
+
+@media (prefers-reduced-motion: reduce) {.bar > div {transition: none;}}
+@media (max-width: 720px) {.gradio-container .prose .hdr h1 {font-size: 1.3rem;} .kpi .val {font-size: 1.6rem;}
+                           .main-tabs button[role="tab"] {padding: 8px 12px !important;}}
 """
 
 
 # ====================================================================== model + thiết bị
 def model_choices():
-    return [(m.name + ("" if m.available else "  (chưa có trọng số)"), m.key) for m in REG.models] + \
-           [("Tự chọn file .pt…", CUSTOM)]
+    """Danh sách gọn Model 1, 2, 3…; tên đầy đủ và thông tin nằm trong mục "Thông tin model"."""
+    return [(f"Model {i}" + ("" if m.available else " (chưa có trọng số)"), m.key)
+            for i, m in enumerate(REG.models, 1)] + [("Tự chọn file .pt…", CUSTOM)]
 
 
 def resolve_spec(key: str, custom_path: str) -> ModelSpec:
@@ -141,9 +304,14 @@ def on_custom(path):
     return ModelSpec.custom(p).describe_md() if p.is_file() else "⚠ Không thấy file."
 
 
+def short_device(label: str) -> str:
+    """'GPU Intel · Intel(R) Arc(TM) …' -> 'GPU Intel'; 'CPU (chậm nhất)' -> 'CPU'."""
+    return label.split(" · ")[0].split(" (")[0]
+
+
 def device_choices():
     devs = detect_devices()
-    return [(f"Tự động — {devs[0].label}", "auto")] + [(d.label, d.key) for d in devs]
+    return [(f"Tự động ({short_device(devs[0].label)})", "auto")] + [(short_device(d.label), d.key) for d in devs]
 
 
 def video_fps(st) -> float:
@@ -151,19 +319,15 @@ def video_fps(st) -> float:
 
 
 def device_hint(dev_key, st):
-    d = resolve_device(dev_key)
-    fps = video_fps(st)
-    s = suggest(d.kind, fps)
-    return (f"**Đang dùng:** {d.label}  \n**Gợi ý** (video {fps:.0f} fps): imgsz **{s['imgsz']}** · stride **{s['stride']}** · "
-            f"hiển thị **{s['display_fps']}** ảnh/giây. {s['note']}")
+    """Chi tiết thiết bị đang chọn (danh sách chỉ ghi GPU / CPU)."""
+    return resolve_device(dev_key).label
 
 
 def kc_text(k, confirm, stride, st):
     fps = video_fps(st)
     eff = fps / max(1, int(stride))
-    return (f"k = {int(k)} frame ≈ **{seconds_for(k, fps, stride):.2f} s** · c = {int(confirm)} frame ≈ "
-            f"**{seconds_for(confirm, fps, stride):.2f} s** (video {fps:.0f} fps, stride {int(stride)} → "
-            f"{eff:.0f} frame xử lý/giây). Đổi stride thì k, c tự đổi theo để giữ nguyên số giây.")
+    return (f"k ≈ {seconds_for(k, fps, stride):.2f} s, c ≈ {seconds_for(confirm, fps, stride):.2f} s "
+            f"({eff:.0f} frame xử lý/giây)")
 
 
 K_MAX_SEC, C_MAX_SEC = 5.0, 2.0       # giới hạn thanh trượt k, c tính theo giây (đổi ra frame theo fps, stride)
@@ -208,7 +372,7 @@ def local_videos() -> list[tuple[str, str]]:
     if not d.is_dir():
         return []
     presets = load_presets()
-    return [(p.name + ("  ★ có gợi ý" if preset_for(p, presets) else ""), str(p))
+    return [(p.name + ("  ★" if preset_for(p, presets) else ""), str(p))
             for p in sorted(d.iterdir(), key=lambda x: (len(x.stem), x.stem)) if p.suffix.lower() in VIDEO_EXT]
 
 
@@ -243,7 +407,7 @@ def render_setup(st):
 
 def describe_setup(st):
     if st["video"] is None:
-        return "Chưa chọn video (cột trái, mục ②)."
+        return "Chưa chọn video (tab Cấu hình)."
     n_roi = len(st["roi"])
     line = "chưa có — click 2 điểm" if len(st["line"]) < 2 else "✓ " + str([[round(v) for v in p] for p in st["line"]])
     roi = "không (cả khung)" if n_roi < 3 else f"✓ {n_roi} điểm"
@@ -331,10 +495,9 @@ def suggested_values(st, dev_key) -> tuple[dict, str]:
          "roi": [list(map(float, q)) for q in p.roi] if p and p.roi else None,
          "frame_idx": int(p.ref_frame) if p else 0}
     if p:
-        src = (f"★ **Cấu hình gợi ý cho video này** — {p.inside or 'vạch đã đặt sẵn'}. k {k_sec:g} s, c {c_sec:g} s, "
-               f"m {p.margin_px:.0f} px. {p.note}")
+        src = f"★ **Cấu hình gợi ý**: k {k_sec:g} s, c {c_sec:g} s, m {p.margin_px:.0f} px."
     else:
-        src = "**Mặc định** — video này chưa có gợi ý: hãy vẽ vạch ở tab ①."
+        src = "**Mặc định**: chưa có vạch, hãy vẽ ở tab Vẽ vạch."
     return v, src
 
 
@@ -387,8 +550,7 @@ def load_video(path, st, dev_key):
     if saved:
         v, _ = suggested_values(st, dev_key)
         v.update({k: saved[k] for k in v if k in saved})
-        src = (f"💾 **Cấu hình bạn đã lưu** lúc {saved.get('saved_at', '?')} (file {saved_path(path).name}). "
-               f"Muốn dùng gợi ý thì bấm ↺ Khôi phục gợi ý.")
+        src = f"**Cấu hình đã lưu** lúc {saved.get('saved_at', '?')}."
         return apply_values(v, st, src)
     v, src = suggested_values(st, dev_key)
     return apply_values(v, st, src)
@@ -400,30 +562,29 @@ def on_upload(file, st, dev_key):
 
 def reset_to_suggested(st, dev_key):
     if st["video"] is None:
-        raise gr.Error("Chưa chọn video (cột trái, mục ②).")
+        raise gr.Error("Chưa chọn video (tab Cấu hình).")
     v, src = suggested_values(st, dev_key)
     return apply_values(v, st, src)
 
 
 def save_config(st, *vals):
     if st["video"] is None:
-        raise gr.Error("Chưa chọn video (cột trái, mục ②).")
+        raise gr.Error("Chưa chọn video (tab Cấu hình).")
     v = dict(zip(PARAMS, vals))
     v.update(line=st["line"], roi=st["roi"] if len(st["roi"]) >= 3 else [], frame_idx=st["frame_idx"])
     p = save_user(st["video"], v)
-    st["cfg_src"] = (f"💾 **Đã lưu** lúc {datetime.now():%H:%M:%S} → work/demo/saved/{p.name}. Lần sau chọn video "
-                     f"này sẽ tự nạp lại đúng các thông số, vạch và ROI này.")
+    st["cfg_src"] = f"**Đã lưu** lúc {datetime.now():%H:%M:%S} (work/demo/saved/{p.name})."
     return st, cfg_src_html(st)
 
 
 # ====================================================================== chạy chung
 def build_cfg(st, v: dict, **extra) -> RunConfig:
     if st["video"] is None:
-        raise gr.Error("Chưa chọn video (cột trái, mục ②).")
+        raise gr.Error("Chưa chọn video (tab Cấu hình).")
     spec = resolve_spec(v["model"], v["custom"])
     dev = resolve_device(v["device"])
     backend, device = dev.backend, dev.device
-    if spec.framework != "ultralytics" and backend == "openvino":   # OpenVINO chỉ cho YOLO: model khác chạy CPU
+    if backend == "openvino" and not supports_openvino(spec.framework):   # OpenVINO: YOLO, RF-DETR; còn lại CPU
         backend, device = "torch", "cpu"
     roi = st["roi"] if len(st["roi"]) >= 3 else None
     return RunConfig(**spec.run_fields(), conf=float(v["conf"]), imgsz=int(v["imgsz"]),
@@ -490,18 +651,14 @@ def pending_html(key, st, v: dict, state: str | None = None) -> str:
     groups = {g: [k for k in diff if kind(key[1], k) == g] for g in ("recount", "now", "restart")}
     lines = []
     if groups["recount"]:
-        lines.append(f"{items(groups['recount'])}: <b>đếm lại từ đầu</b> bằng quỹ đạo đã lưu (vài giây, không chạy "
-                     f"lại model) — kết quả như chạy từ đầu với giá trị mới.")
+        lines.append(f"{items(groups['recount'])}: <b>đếm lại từ đầu</b> bằng quỹ đạo đã lưu (không chạy lại model)")
     if groups["now"]:
-        lines.append(f"{items(groups['now'])}: áp dụng <b>từ chỗ dừng</b> (t ≈ {t_now:.1f} s) trở đi; phần đã chạy "
-                     f"giữ kết quả cũ.")
+        lines.append(f"{items(groups['now'])}: áp dụng <b>từ chỗ dừng</b> (t ≈ {t_now:.1f} s)")
     if groups["restart"]:
-        lines.append(f"{items(groups['restart'])}: chỉ áp dụng được khi bấm <b>{RERUN_LABEL}</b> "
-                     f"(trả lại giá trị cũ nếu muốn chạy tiếp).")
-    head = (f"⚠ Đã đổi khi đang chạy — lần chạy này <b>vẫn dùng thông số cũ</b>. Bấm <b>{PAUSE_LABEL}</b> rồi "
-            f"<b>{RESUME_LABEL}</b> để áp dụng:" if state in ("loading", "running") else
-            f"✎ Thông số đã đổi. Bấm <b>{RESUME_LABEL}</b> để áp dụng:")
-    return f"<div class='pending'>{head}<ul style='margin:4px 0 0 18px'>" + \
+        lines.append(f"{items(groups['restart'])}: chỉ áp dụng khi <b>{RERUN_LABEL}</b>")
+    head = (f"Đã đổi thông số. Bấm <b>{PAUSE_LABEL}</b> rồi <b>{RESUME_LABEL}</b> để áp dụng:"
+            if state in ("loading", "running") else f"Đã đổi thông số. Bấm <b>{RESUME_LABEL}</b> để áp dụng:")
+    return f"<div class='pending'>{head}<ul>" + \
         "".join(f"<li>{x}</li>" for x in lines) + "</ul></div>"
 
 
@@ -560,27 +717,27 @@ def status_html(step, dev_label, total_s, extra=""):
     tm = " · ".join(f"{k} {v:.0f} ms" for k, v in step.timings.items())
     speed = step.speed
     if step.done:
-        head = "✅ Xong" if step.progress >= 0.999 else "⏹ Đã kết thúc (dừng giữa chừng)"
+        head = ("<span class='dot ok'></span>Xong" if step.progress >= 0.999 else
+                "<span class='dot'></span>Đã kết thúc (dừng giữa chừng)")
     elif step.paused:
-        head = "⏸ Đang tạm dừng"
+        head = "<span class='dot pause'></span>Đang tạm dừng"
     else:
-        head = "⏳ Đang chạy"
+        head = "<span class='dot run'></span>Đang chạy"
     warn = ""
     if not (step.done or step.paused) and step.n_done > 10 and speed < 0.9:
-        warn = (f"<div class='warn'>Máy chậm hơn thời gian thực khoảng {1 / max(speed, 1e-3):.1f} lần — thử: dùng GPU, "
-                f"imgsz 640, tăng stride, hoặc xem video phát lại khi xong (cột trái ③ → Áp dụng cấu hình gợi ý).</div>")
+        warn = (f"<div class='warn'>Chậm hơn thời gian thực {1 / max(speed, 1e-3):.1f} lần: thử GPU, imgsz 640 "
+                f"hoặc tăng stride.</div>")
     if step.paused:
-        warn = (f"<div>Kết quả tạm tới t = {step.t:.1f} s đã được ghi (file bên dưới). Bấm <b>{RESUME_LABEL}</b> để "
-                f"chạy tiếp từ đây (có thể đổi thông số trước), <b>{FINISH_LABEL}</b> để đóng video kết quả, hoặc "
-                f"<b>{RERUN_LABEL}</b>.</div>")
-    return (f"<div class='status'><b>{head}</b> · {pct:.0f}% · t = {step.t:.1f} / {total_s:.0f} s · "
-            f"<b>{step.fps:.1f} fps</b> xử lý (x{speed:.2f} thời gian thực) · {dev_label}{extra}"
+        warn = f"<div class='muted'>Đã ghi kết quả tới t = {step.t:.1f} s.</div>"
+    return (f"<div class='status'><div class='row'><b>{head}</b><span>{pct:.0f}%</span>"
+            f"<span>t = {step.t:.1f} / {total_s:.0f} s</span><span><b>{step.fps:.1f} fps</b> (x{speed:.2f})</span>"
+            f"<span class='muted'>{dev_label}{extra}</span></div>"
             f"<div class='bar'><div style='width:{pct:.1f}%'></div></div>"
-            f"<span style='opacity:.75'>Thời gian mỗi frame: {tm}</span>{warn}</div>")
+            f"<div class='muted small'>Mỗi frame: {tm}</div>{warn}</div>")
 
 
 def wait_html(msg):
-    return f"<div class='status'>⏳ {msg}</div>"
+    return f"<div class='status'><span class='dot run'></span>{msg}</div>"
 
 
 def total_seconds(st, start, duration):
@@ -619,7 +776,7 @@ class Throttle:
 
 # ====================================================================== chạy / tạm dừng / chạy tiếp (chung 2 tab)
 def run_device_label(cfg: RunConfig, v: dict) -> str:
-    """Thiết bị thật sự chạy: model ngoài ultralytics không dùng được OpenVINO nên chạy CPU."""
+    """Thiết bị thật sự chạy: model không dùng được OpenVINO (Faster R-CNN, custom) thì chạy CPU."""
     dev = resolve_device(v["device"])
     if dev.backend == "openvino" and cfg.backend != "openvino":
         return f"CPU (PyTorch · {cfg.framework} không chạy được OpenVINO)"
@@ -630,7 +787,7 @@ def make_cfg(mode: str, st, v: dict) -> RunConfig:
     if mode == "detect":
         return build_cfg(st, v)
     if len(st["line"]) != 2:
-        raise gr.Error("Chưa có vạch: sang tab ① Vẽ vạch, click 2 điểm trên ảnh (hoặc ↺ Khôi phục gợi ý).")
+        raise gr.Error("Chưa có vạch: sang tab Vẽ vạch, click 2 điểm trên ảnh (hoặc ↺ Khôi phục gợi ý).")
     line = Line(tuple(st["line"][0]), tuple(st["line"][1])).to_dict()
     return build_cfg(st, v, line=line, k=int(v["k"]), confirm=int(v["confirm"]),
                      margin=float(v["margin"]) if v["margin"] else None, stabilize=bool(v["stabilize"]))
@@ -789,10 +946,11 @@ def detect_kpis(job):
         return ""
     cur = job.rows[-1]
     mean = {k: np.mean([r[k] for r in job.rows]) for k in ("person", "bicycle", "motorbike", "total")}
-    cards = [kpi(f"{CLASS_VI[k]} trong frame", cur[k], f"trung bình {mean[k]:.1f}/frame")
-             for k in ("person", "motorbike", "bicycle")]
-    cards.append(kpi("Tổng box trong frame", cur["total"], f"trung bình {mean['total']:.1f}/frame", "net"))
-    return "<div class='kpis'>" + "".join(cards) + "</div>"
+    cells = "".join(kpi(CLASS_VI[k], cur[k], f"TB {mean[k]:.1f}/frame") for k in ("person", "motorbike", "bicycle"))
+    total = kpi("Số box", cur["total"], f"TB {mean['total']:.1f}/frame", "net")
+    return (f"<div class='panel'><div class='grp'><div class='gh'>Đang có trong khung hình</div>"
+            f"<div class='cells'>{cells}</div></div><div class='grp total'><div class='gh'>Tổng</div>"
+            f"<div class='cells'>{total}</div></div></div>")
 
 
 def detect_plot(rows):
@@ -825,16 +983,16 @@ def _sum(job, groups):
 def count_kpis(job):
     vi, vo = _sum(job, ("bicycle", "motorbike"))
     pi, po = _sum(job, ("pedestrian", "rider"))
-    cards = [
-        kpi("Phương tiện VÀO", vi, "xe máy + xe đạp, theo chiều mũi tên", "in"),
-        kpi("Phương tiện RA", vo, "ngược chiều mũi tên", "out"),
-        kpi("Phương tiện RÒNG", f"{vi - vo:+d}", "= VÀO − RA: số xe bên trong tăng thêm", "net"),
-        kpi("Người VÀO", pi, "đi bộ + trên xe", "in"),
-        kpi("Người RA", po, "đi bộ + trên xe", "out"),
-        kpi("Người RÒNG", f"{pi - po:+d}", "= VÀO − RA", "net"),
-        kpi("Tổng lượt qua vạch", vi + vo + pi + po, f"track quay đầu: {job.counter.n_uturn_tracks()}"),
-    ]
-    return "<div class='kpis'>" + "".join(cards) + "</div>"
+
+    def grp(title, sub, n_in, n_out):
+        cells = (kpi("VÀO", n_in, "theo mũi tên", "in") + kpi("RA", n_out, "ngược lại", "out") +
+                 kpi("RÒNG", f"{n_in - n_out:+d}", "VÀO − RA", "net"))
+        return f"<div class='grp'><div class='gh'>{title} <span>{sub}</span></div><div class='cells'>{cells}</div></div>"
+
+    total = kpi("Lượt qua vạch", vi + vo + pi + po, f"quay đầu: {job.counter.n_uturn_tracks()} track")
+    return ("<div class='panel'>" + grp("Phương tiện", "xe máy + xe đạp", vi, vo) +
+            grp("Người", "đi bộ + trên xe", pi, po) +
+            f"<div class='grp total'><div class='gh'>Tổng</div><div class='cells'>{total}</div></div></div>")
 
 
 def counts_table(job):
@@ -852,8 +1010,8 @@ def events_table(job, last=40):
 
 SERIES = [f"{GROUP_VI[g]} {d}" for g in GROUPS for d in ("VÀO", "RA")]
 SERIES_COLORS = {f"{GROUP_VI[g]} {d}": c for g, (ci, co) in {
-    "pedestrian": ("#16a34a", "#86efac"), "rider": ("#ea580c", "#fdba74"),
-    "bicycle": ("#2563eb", "#93c5fd"), "motorbike": ("#9333ea", "#d8b4fe")}.items()
+    "pedestrian": ("#2F7D4A", "#93CBA6"), "rider": ("#C4561C", "#EDAA84"),
+    "bicycle": ("#1F5AA6", "#93B4DF"), "motorbike": ("#6B4FA0", "#BBA9DC")}.items()
     for d, c in (("VÀO", ci), ("RA", co))}
 
 
@@ -908,23 +1066,19 @@ def help_markdown() -> str:
         return "Không đọc được docs/demo_guide.md."
 
 
-HEADER = """<div style="padding:4px 0 2px 0">
-<div style="font-size:1.6rem;font-weight:800">Đếm người & phương tiện bằng YOLO</div>
-<div style="opacity:.8">Làm theo các bước ① → ④ ở cột trái, vẽ vạch ở tab ①, rồi chạy tab ② <b>Mật độ</b> hoặc
-③ <b>Lưu lượng</b>. Video có ★ đã có sẵn vạch và thông số gợi ý. Ô có <b>⚡</b> đổi lúc đang chạy là áp dụng ngay;
-ô có <b>↻</b> áp dụng khi bấm <i>⏸ Tạm dừng</i> rồi <i>▶ Chạy tiếp</i> (k, c, m, vạch, ROI: đếm lại từ đầu, không chạy
-lại model; còn lại: từ chỗ dừng). Ô có <b>⟲</b> chỉ đổi được khi <i>Chạy lại từ đầu</i>. Không rõ ô nào: xem tab
-<b>❓ Hướng dẫn</b>.
-Dữ liệu: <b>D3</b> = cổng · <b>D7</b> = nhà giữ xe · <b>C8</b> = tầng hầm.</div></div>"""
+HEADER = """<div class="hdr"><h1>Hệ thống đếm người và phương tiện</h1></div>"""
 
-COUNT_HELP = """**Cách đếm:** điểm chân (tâm cạnh đáy box) đi hết qua **dải vàng** quanh vạch và ở phía bên kia ≥ **c** frame
-→ +1 lượt. Chiều mũi tên = **VÀO**, ngược lại = **RA**, **RÒNG = VÀO − RA**. Vào rồi quay ra = 1 VÀO + 1 RA.
-Chỉ tính đối tượng đã xuất hiện ≥ **k** frame. Nhiều "track quay đầu" = vạch đặt chưa tốt (chỗ đứng chờ / chỗ rẽ)."""
+
+def card_title(n: int, text: str, mark: str = "") -> str:
+    """Tiêu đề một khung (n > 0: khung cấu hình đánh số 1 → 3, làm theo thứ tự)."""
+    num = f"<span class='n'>{n}</span>" if n else ""
+    mk = f" <span class='mk'>{mark}</span>" if mark else ""
+    return f"<div class='card-title'>{num}<span>{text}{mk}</span></div>"
 
 
 def run_buttons():
     """4 nút điều khiển một tab. Lúc đầu chỉ Chạy bấm được."""
-    with gr.Row():
+    with gr.Row(equal_height=True, elem_classes="runbar"):
         b_run = gr.Button(RUN_LABEL, variant="primary", min_width=120)
         b_pause = gr.Button(PAUSE_LABEL, interactive=False, min_width=110)
         b_resume = gr.Button(RESUME_LABEL, variant="primary", interactive=False, min_width=120)
@@ -960,119 +1114,122 @@ def build_ui():
     default = REG.default
     devs = detect_devices()
     sug = suggest(devs[0].kind, 30.0)
-    with gr.Blocks(title="Đếm người & phương tiện — YOLO", analytics_enabled=False) as demo:
+    with gr.Blocks(title="Hệ thống đếm người và phương tiện", analytics_enabled=False) as demo:
         st = gr.State(empty_state())
         gr.HTML(HEADER)
-        with gr.Row(equal_height=False):
-            # ------------------------------------------------ cột trái: thiết lập
-            with gr.Column(scale=4, min_width=330):
-                gr.HTML("<div class='step-title'>① Model ↻</div>")
-                model = gr.Dropdown(model_choices(), value=default.key, show_label=False)
-                custom = gr.Textbox(label="Đường dẫn file .pt", visible=False)
-                with gr.Accordion("Thông tin model (dữ liệu train, điểm test)", open=False):
-                    card = gr.Markdown(default.describe_md(REG.test_columns))
+        with gr.Tabs(elem_classes="main-tabs"):
+            # ------------------------------------------------ 1. cấu hình: model, video, thiết bị
+            with gr.Tab("Cấu hình"):
+                with gr.Row(equal_height=True, elem_classes="cards"):
+                    with gr.Column(variant="panel", min_width=300, elem_classes="card"):
+                        gr.HTML(card_title(1, "Model", "↻"))
+                        with gr.Group():
+                            model = gr.Dropdown(model_choices(), value=default.key, label="Chọn model")
+                            custom = gr.Textbox(label="Đường dẫn file .pt", visible=False)
+                            with gr.Accordion("Thông tin model", open=False):
+                                card = gr.Markdown(default.describe_md(REG.test_columns))
+                        with gr.Group(elem_classes="adv"):
+                            conf = gr.Slider(0.01, 0.95, value=default.conf, step=0.001, label="conf ↻")
+                            with gr.Row(equal_height=True):
+                                start = gr.Number(0, label="Bắt đầu (s) ⟲", min_width=100)
+                                duration = gr.Number(0, label="Độ dài (s, 0 = hết) ↻", min_width=100)
+                        with gr.Accordion("Tùy chọn hiển thị", open=False):
+                            roi_blackout = gr.Checkbox(False, label="Tô đen ngoài ROI ↻")
+                            save_video = gr.Checkbox(True, label="Tạo video phát lại ↻")
+                            show_ids = gr.Checkbox(True, label="Hiện ID")
+                            show_trails = gr.Checkbox(True, label="Hiện vết")
+                            show_conf = gr.Checkbox(False, label="Hiện conf")
+                    with gr.Column(variant="panel", min_width=300, elem_classes="card"):
+                        gr.HTML(card_title(2, "Video"))
+                        vid_local = gr.Dropdown(local_videos(), value=None, label="Video có sẵn")
+                        vid_up = gr.File(label="Hoặc kéo thả video", file_types=["video"], height=124)
+                        vid_info = gr.Markdown(elem_classes="note")
+                        cfg_src = gr.HTML(elem_classes="slot")
+                        with gr.Row(equal_height=True):
+                            b_save = gr.Button("Lưu cấu hình", size="md")
+                            b_reset = gr.Button("↺ Khôi phục gợi ý", size="md")
+                    with gr.Column(variant="panel", min_width=300, elem_classes="card"):
+                        gr.HTML(card_title(3, "Thiết bị và tốc độ"))
+                        with gr.Group():
+                            device = gr.Dropdown(device_choices(), value="auto", label="Thiết bị ↻")
+                            with gr.Accordion("Chi tiết thiết bị", open=False):
+                                dev_md = gr.Markdown(device_hint("auto", empty_state()), elem_classes="note")
+                        with gr.Group():
+                            imgsz = gr.Radio(["640", "960", "1280"], value=str(sug["imgsz"]), label="imgsz ↻",
+                                             elem_classes="seg")
+                            stride = gr.Slider(1, 12, value=sug["stride"], step=1, label="stride ↻")
+                            disp_fps = gr.Slider(1, 30, value=sug["display_fps"], step=1, label="Ảnh hiển thị mỗi giây")
+                            realtime = gr.Checkbox(True, label="Phát đúng tốc độ video")
+                        b_sug = gr.Button("Áp dụng gợi ý cho thiết bị", size="md")
 
-                gr.HTML("<div class='step-title'>② Video</div>")
-                vid_local = gr.Dropdown(local_videos(), value=None, label="Video có sẵn (thư mục video/, ★ = có gợi ý)")
-                vid_up = gr.File(label="…hoặc kéo thả video vào đây", file_types=["video"], height=120)
-                vid_info = gr.Markdown()
-                cfg_src = gr.HTML()
-                with gr.Row():
-                    b_save = gr.Button("💾 Lưu cấu hình", size="sm")
-                    b_reset = gr.Button("↺ Khôi phục gợi ý", size="sm")
+            # ------------------------------------------------ 2. vẽ vạch
+            with gr.Tab("Vẽ vạch"):
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=3, min_width=480):
+                        setup_img = gr.Image(show_label=False, interactive=False, format="jpeg", height=None,
+                                             elem_classes="frame")
+                        frame_sl = gr.Slider(0, 1, value=0, step=1, label="Frame vẽ (mốc bù rung) ⟲")
+                    with gr.Column(scale=1, min_width=260, variant="panel", elem_classes="card tools"):
+                        gr.HTML(card_title(0, "Công cụ"))
+                        draw_mode = gr.Radio(["Vạch đếm (2 điểm)", "Vùng ROI (nhiều điểm)"],
+                                             value="Vạch đếm (2 điểm)", show_label=False)
+                        b_flip = gr.Button("⇄ Đảo chiều VÀO/RA", size="md")
+                        b_cline = gr.Button("Xóa vạch", size="md")
+                        b_undo = gr.Button("↶ Bỏ điểm ROI cuối", size="md")
+                        b_croi = gr.Button("Xóa ROI", size="md")
+                        b_preset = gr.Button("Nạp ROI có sẵn", size="md")
+                        setup_info = gr.Markdown(describe_setup(empty_state()), elem_classes="note")
 
-                gr.HTML("<div class='step-title'>③ Thiết bị & tốc độ</div>")
-                device = gr.Dropdown(device_choices(), value="auto", label="Thiết bị chạy model ↻",
-                                     info="Tự động = thiết bị nhanh nhất trên máy (GPU nếu có)")
-                dev_md = gr.Markdown(device_hint("auto", empty_state()))
-                b_sug = gr.Button("Áp dụng cấu hình gợi ý cho thiết bị này", size="sm")
-                with gr.Row():
-                    imgsz = gr.Dropdown(["640", "960", "1280"], value=str(sug["imgsz"]), label="imgsz ↻",
-                                        info="960 = cỡ lúc train; 640 nhanh gấp đôi")
-                    stride = gr.Slider(1, 12, value=sug["stride"], step=1, label="stride ↻",
-                                       info="xử lý 1 frame mỗi n frame")
-                disp_fps = gr.Slider(1, 30, value=sug["display_fps"], step=1, label="Số ảnh hiển thị mỗi giây ⚡",
-                                     info="chỉ ảnh hưởng phần xem; cao quá trình duyệt giật")
-                realtime = gr.Checkbox(True, label="Phát đúng tốc độ video ⚡ (máy nhanh thì chờ, không tua nhanh)")
+            # ------------------------------------------------ 3. mật độ
+            with gr.Tab("Mật độ"):
+                d_run, d_pause, d_resume, d_finish = run_buttons()
+                d_pending = gr.HTML(elem_classes="slot")
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=3, min_width=480):
+                        d_img = gr.Image(show_label=False, interactive=False, format="jpeg", height=None,
+                                         elem_classes="frame live")
+                    with gr.Column(scale=2, min_width=320):
+                        d_status = gr.HTML(elem_classes="slot")
+                        d_kpi = gr.HTML(elem_classes="slot")
+                with gr.Row(equal_height=True):
+                    d_plot = gr.LinePlot(x="t", y="count", color="cls", title="Số box theo thời gian",
+                                         x_title="t (s)", y_title="số box", color_title="Lớp", height=260,
+                                         scale=3, elem_classes="plot")
+                    d_sum = gr.Dataframe(label="Thống kê", interactive=False, scale=2, elem_classes="tbl")
+                d_video = gr.Video(label="Video kết quả", interactive=False, autoplay=True, elem_classes="vid")
+                d_files = gr.File(label="File kết quả", file_count="multiple", elem_classes="files")
 
-                with gr.Accordion("④ Nâng cao", open=False):
-                    conf = gr.Slider(0.01, 0.95, value=default.conf, step=0.001, label="conf (ngưỡng tin cậy) ↻",
-                                     info="mặc định = ngưỡng F1 trên val của model")
-                    with gr.Row():
-                        start = gr.Number(0, label="Bắt đầu (giây) ⟲")
-                        duration = gr.Number(0, label="Độ dài (giây, 0 = hết video) ↻")
-                    roi_blackout = gr.Checkbox(False, label="Tô đen ngoài ROI trước khi detect ↻")
-                    with gr.Row():
-                        show_ids = gr.Checkbox(True, label="Hiện ID ⚡")
-                        show_trails = gr.Checkbox(True, label="Hiện vết ⚡")
-                        show_conf = gr.Checkbox(False, label="Hiện conf ⚡ (tab ②)")
-                    save_video = gr.Checkbox(True, label="Tạo video phát lại (H.264, có khi bấm Kết thúc hoặc chạy hết) ↻")
+            # ------------------------------------------------ 4. lưu lượng
+            with gr.Tab("Lưu lượng"):
+                with gr.Group():
+                    with gr.Row(equal_height=True):
+                        k = gr.Slider(1, 60, value=5, step=1, label="k: frame tối thiểu ↻")
+                        confirm = gr.Slider(1, 30, value=2, step=1, label="c: frame xác nhận ↻")
+                        margin = gr.Number(0, label="m: dải trễ (px, 0 = tự động) ↻")
+                        stabilize = gr.Checkbox(True, label="Bù rung camera ↻")
+                kc_md = gr.Markdown(kc_text(5, 2, sug["stride"], empty_state()), visible=False)
+                c_run, c_pause, c_resume, c_finish = run_buttons()
+                c_pending = gr.HTML(elem_classes="slot")
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=3, min_width=480):
+                        c_img = gr.Image(show_label=False, interactive=False, format="jpeg", height=None,
+                                         elem_classes="frame live")
+                    with gr.Column(scale=2, min_width=320):
+                        c_status = gr.HTML(elem_classes="slot")
+                        c_kpi = gr.HTML(elem_classes="slot")
+                with gr.Row(equal_height=True):
+                    c_counts = gr.Dataframe(label="Theo nhóm", interactive=False, scale=1, elem_classes="tbl")
+                    c_events = gr.Dataframe(label="Lượt qua vạch (mới nhất trên cùng)", interactive=False,
+                                            max_height=280, scale=1, elem_classes="tbl")
+                c_plot = gr.LinePlot(x="t", y="n", color="series", title="Số lượt cộng dồn",
+                                     x_title="t (s)", y_title="số lượt", color_title="Nhóm, chiều",
+                                     color_map=SERIES_COLORS, height=280, elem_classes="plot")
+                c_video = gr.Video(label="Video kết quả", interactive=False, autoplay=True, elem_classes="vid")
+                c_files = gr.File(label="File kết quả", file_count="multiple", elem_classes="files")
 
-            # ------------------------------------------------ cột phải: các tab
-            with gr.Column(scale=8):
-                with gr.Tabs():
-                    with gr.Tab("① Vẽ vạch"):
-                        gr.Markdown("Click **2 điểm** để tạo vạch đếm (mũi tên vàng = phía **VÀO**, vùng tô vàng = "
-                                    "**dải trễ**). Chuyển sang *Vùng ROI* để click nhiều điểm khoanh vùng quan tâm "
-                                    "(không bắt buộc). Video có ★ đã được đặt sẵn vạch gợi ý.")
-                        setup_img = gr.Image(show_label=False, interactive=False, format="jpeg", height=520)
-                        frame_sl = gr.Slider(0, 1, value=0, step=1, label="Frame dùng để vẽ (cũng là mốc bù rung) ⟲")
-                        with gr.Row():
-                            draw_mode = gr.Radio(["Vạch đếm (2 điểm)", "Vùng ROI (nhiều điểm)"],
-                                                 value="Vạch đếm (2 điểm)", show_label=False, scale=2)
-                            b_flip = gr.Button("⇄ Đảo chiều VÀO/RA", size="sm")
-                            b_cline = gr.Button("Xóa vạch", size="sm")
-                        with gr.Row():
-                            b_undo = gr.Button("↶ Bỏ điểm ROI cuối", size="sm")
-                            b_croi = gr.Button("Xóa ROI", size="sm")
-                            b_preset = gr.Button("Nạp ROI có sẵn", size="sm")
-                        setup_info = gr.Markdown(describe_setup(empty_state()))
-
-                    with gr.Tab("② Mật độ"):
-                        gr.Markdown("Đếm số người, xe máy, xe đạp **đang có trong từng frame** (nếu đã vẽ ROI thì "
-                                    "chỉ đếm trong ROI). Đây là *mật độ*, không phải lưu lượng.")
-                        d_run, d_pause, d_resume, d_finish = run_buttons()
-                        d_pending = gr.HTML()
-                        d_status = gr.HTML()
-                        d_kpi = gr.HTML()
-                        d_img = gr.Image(show_label=False, interactive=False, format="jpeg", height=540)
-                        with gr.Row():
-                            d_plot = gr.LinePlot(x="t", y="count", color="cls", title="Số box mỗi lớp theo thời gian",
-                                                 x_title="t (s)", y_title="số box", color_title="Lớp", height=260,
-                                                 scale=3)
-                            d_sum = gr.Dataframe(label="Thống kê từ đầu", interactive=False, scale=2)
-                        d_video = gr.Video(label="Video kết quả (phát lại mượt)", interactive=False, autoplay=True)
-                        d_files = gr.File(label="File kết quả", file_count="multiple")
-
-                    with gr.Tab("③ Lưu lượng"):
-                        gr.Markdown(COUNT_HELP)
-                        with gr.Row():
-                            k = gr.Slider(1, 60, value=5, step=1, label="k – số frame tối thiểu ↻",
-                                          info="lọc box chớp nháy")
-                            confirm = gr.Slider(1, 30, value=2, step=1, label="c – số frame xác nhận ↻",
-                                                info="ở phía mới ≥ c frame")
-                            margin = gr.Number(0, label="m – nửa bề rộng dải trễ (px) ↻",
-                                               info="0 = tự động (1% chiều cao)")
-                            stabilize = gr.Checkbox(True, label="Bù rung camera ↻")
-                        kc_md = gr.Markdown(kc_text(5, 2, sug["stride"], empty_state()))
-                        c_run, c_pause, c_resume, c_finish = run_buttons()
-                        c_pending = gr.HTML()
-                        c_status = gr.HTML()
-                        c_kpi = gr.HTML()
-                        c_img = gr.Image(show_label=False, interactive=False, format="jpeg", height=540)
-                        with gr.Row():
-                            c_counts = gr.Dataframe(label="Theo nhóm", interactive=False, scale=1)
-                            c_events = gr.Dataframe(label="Nhật ký lượt qua vạch (mới nhất ở trên)",
-                                                    interactive=False, max_height=280, scale=1)
-                        c_plot = gr.LinePlot(x="t", y="n", color="series", title="Số lượt cộng dồn theo thời gian",
-                                             x_title="t (s)", y_title="số lượt", color_title="Nhóm, chiều",
-                                             color_map=SERIES_COLORS, height=280)
-                        c_video = gr.Video(label="Video kết quả (phát lại mượt)", interactive=False, autoplay=True)
-                        c_files = gr.File(label="File kết quả (events.csv, counts.csv, run_config.json…)",
-                                          file_count="multiple")
-
-                    with gr.Tab("❓ Hướng dẫn"):
-                        gr.Markdown(help_markdown())
+            # ------------------------------------------------ 5. hướng dẫn
+            with gr.Tab("Hướng dẫn"):
+                gr.Markdown(help_markdown(), elem_classes="guide")
 
         # ---- sự kiện
         params = [model, custom, device, imgsz, stride, conf, start, duration, roi_blackout, save_video,
@@ -1129,7 +1286,7 @@ def build_ui():
 def launch_kwargs() -> dict:
     return dict(server_name="127.0.0.1", server_port=int(os.environ.get("DEMO_PORT", 7860)), share=False,
                 inbrowser=os.environ.get("DEMO_OPEN") == "1",      # run_demo.bat bật: tự mở trình duyệt
-                allowed_paths=[str(OUT_ROOT)], theme=gr.themes.Soft(primary_hue="blue"), css=CSS)
+                allowed_paths=[str(OUT_ROOT)], theme=THEME, css=CSS, js=FORCE_LIGHT)
 
 
 if __name__ == "__main__":

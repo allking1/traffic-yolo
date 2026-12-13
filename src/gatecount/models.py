@@ -84,9 +84,21 @@ class ModelSpec:
             lines.append(f"- Test (mAP50-95 person + motorbike): {cells}")
         if self.note:
             lines.append(f"- Nhận xét: {self.note}")
-        if self.framework != "ultralytics":
-            lines.append("- Model ngoài ultralytics: chạy bằng PyTorch (GPU NVIDIA nếu có, không thì CPU; OpenVINO chỉ "
-                         "dùng cho YOLO). Ô imgsz không áp dụng, cỡ ảnh theo `options` trong models.yaml.")
+        cpc = self.options.get("conf_per_class") if self.options else None
+        if cpc:
+            cells = " · ".join(f"{k} **{float(v):.3f}**" for k, v in cpc.items())
+            lines.append(f"- Ngưỡng conf theo lớp (adapter áp dụng): {cells}. Ô conf chỉ có tác dụng khi cao hơn "
+                         f"ngưỡng của lớp.")
+        if self.options and "nms_iou" in self.options:
+            lines.append(f"- NMS riêng của model: IoU **{float(self.options['nms_iou'])}** theo từng lớp "
+                         f"(không dùng 0.7 của YOLO).")
+        if self.framework == "rfdetr":
+            lines.append("- Model ngoài ultralytics: PyTorch (GPU NVIDIA nếu có, không thì CPU); chọn GPU Intel thì "
+                         "chạy OpenVINO (export một lần ở work/ov/). Không có NMS. Ô imgsz không áp dụng, cỡ ảnh "
+                         "theo checkpoint.")
+        elif self.framework != "ultralytics":
+            lines.append("- Model ngoài ultralytics: chạy bằng PyTorch (GPU NVIDIA nếu có, không thì CPU; không chạy "
+                         "được OpenVINO). Ô imgsz không áp dụng, cỡ ảnh theo `options` trong models.yaml.")
         return "\n".join(lines)
 
 

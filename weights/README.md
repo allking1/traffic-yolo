@@ -13,6 +13,8 @@ weights/
   exp03.pt   <- YOLO26s, chỉ D3
   exp04.pt   <- YOLOv8s, chỉ D3, train từ đầu (scratch)
   exp05.pt   <- YOLO26s, chỉ D3, train từ đầu (scratch)
+  frcnn_vgg16_ft_soict.pt <- Faster R-CNN VGG16 tự cài đặt (nhóm 4), đối chứng hai giai đoạn, 0,51 GB
+  rfdetr_large_ds_v2.pth  <- RF-DETR Large 704 (cần pip install rfdetr), 0,13 GB
 ```
 
 - Chỉ cần **`exp06.pt`** là chạy được giao diện. Các file khác dùng để so sánh.
@@ -30,3 +32,5 @@ Nguồn gốc (run trên Kaggle, chọn epoch tốt nhất trên val; số liệ
 | exp05.pt | exp05_y26s_960_gatev1_scratch | 384b7973394b7ac8246c10a2a8462e97 |
 | exp06.pt | exp06_y8s_960_gatev2_coco | 1427f927228b51cd1c40495fcca7b89f |
 | exp07.pt | exp07_y8s_960_gatev2ctrl480_coco | b6072def4193e0d0e79e3be2e1c9cf9f |
+| frcnn_vgg16_ft_soict.pt | v2_ft_3c_all_veh (nhóm 4, code ở `adapters/frcnn_vgg16/`) | 571f9263aa20d9a484f565bcec055ce8 |
+| rfdetr_large_ds_v2.pth | rfdetr_large_704_tight_ds_v2, checkpoint_best_total.pth (epoch 57) | 347a65a100983b9aad747b0af5dc6f71 |

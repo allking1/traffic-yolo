@@ -1,0 +1,73 @@
+\documentclass[../main.tex]{subfiles}
+\begin{document}
+
+\section{Kết luận}
+\label{section:6.1}
+
+Đề tài đã xây dựng một hệ thống phát hiện, theo vết và đếm người và phương tiện đi qua cổng trường Đại học Bách khoa Hà Nội từ video quay cố định trên cao, và dùng nó để phân tích lưu lượng theo khung giờ. Nhóm tự quay 16 video ở ba vị trí trong trường, gán nhãn 1.175 ảnh theo quy ước COCO (nhãn khởi đầu do mô hình COCO gán sẵn, sau đó nhóm tự tay chỉnh sửa và kiểm tra toàn bộ), và chia tập theo video để kết quả kiểm thử không bị rò rỉ từ tập huấn luyện. Hệ thống cuối cùng gồm mô hình YOLOv8s fine-tune (exp06), ByteTrack và bộ đếm qua vạch do nhóm tự viết, đóng gói trong một giao diện web chạy trên máy cá nhân.
+
+\subsection*{Kết quả chính}
+
+\begin{itemize}
+    \item \textbf{Phát hiện.} Trên 320 ảnh kiểm thử thuộc ba bối cảnh, exp06 đạt mAP50 0,775 và mAP50-95 0,560 (AP50 \textit{person} 0,916, \textit{motorbike} 0,881, \textit{bicycle} 0,529) ở \texttt{imgsz} 960, với ngưỡng conf 0,467 chọn theo F1 trên tập kiểm định.
+    \item \textbf{Vai trò của dữ liệu tự gán nhãn.} So với mô hình COCO chưa huấn luyện thêm, fine-tune trên 480 ảnh cổng trường tăng mAP50-95 thêm 0,21 (khoảng tin cậy 95\%: 0,18 đến 0,24), và phần tăng nằm gần hết ở cảnh tối và đông. Mô hình fine-tune trên 10.685 ảnh giao thông công khai (exp01) đạt mAP50 0,871 trên dữ liệu công khai nhưng nhận người đi bộ thành xe máy khi chạy ở cổng.
+    \item \textbf{Pretrained và kiến trúc.} Khởi tạo từ COCO hơn khởi tạo ngẫu nhiên 0,10 đến 0,12 mAP50-95, và mất nhiều nhất ở lớp hiếm \textit{bicycle}. YOLOv8s và YOLO26s gần như hòa ở hai lớp chính (chênh 0,006); YOLOv8s chạy nhanh hơn trên GPU nên được giữ. Faster R-CNN tự cài đặt đạt mAP50-95 0,273; RF-DETR Large đạt 0,599 nhưng lớn gấp ba và được huấn luyện với cách chia dữ liệu khác.
+    \item \textbf{Tổng quát hóa.} Thêm 220 ảnh từ lối giữ xe vào tập huấn luyện giúp mô hình ở cả hai bối cảnh chưa từng thấy (tầng hầm +0,061, cổng góc cao +0,010 mAP50-95 hai lớp chính), chủ yếu nhờ giảm báo nhầm trên các vật tĩnh lạ.
+    \item \textbf{Đếm.} Ở ngưỡng conf vận hành, sai số đếm theo khung hình của các mô hình fine-tune là 8--11\% với người và 13--16\% với xe máy, so với 35--49\% và 32--35\% của mô hình COCO chưa huấn luyện thêm. Bộ đếm qua vạch cho số xe máy khớp tuyệt đối với \texttt{ObjectCounter} của ultralytics trên cùng đoạn video, và được kiểm thử trên 17 tình huống.
+    \item \textbf{Tốc độ.} Trên laptop Core Ultra 5 không có GPU rời, chạy mô hình qua OpenVINO trên GPU tích hợp giảm thời gian mô hình từ 137~ms xuống 32~ms mỗi khung hình; cả pipeline đạt khoảng 11 khung hình mỗi giây, theo kịp thời gian thực với video 30~fps khi xử lý một trong ba khung hình.
+    \item \textbf{Lưu lượng tại cổng.} Buổi sáng gần như chỉ có lượt vào; giờ ra về buổi trưa (11:29) và buổi chiều (17:26--17:39) có 82--93\% lượt ra. Cao điểm quan sát được là 17:26--17:39 với 77--99 xe và 187--206 người qua cổng mỗi phút. Ghép lưu lượng với mật độ cho phép phân biệt lúc đông nhưng vẫn thông với lúc ùn (Mục~\ref{section:4.7}).
+\end{itemize}
+
+Về phạm vi thực nghiệm: YOLOv8s, YOLO26s, họ R-CNN và RF-DETR đã được huấn luyện và đánh giá; ByteTrack là tracker duy nhất được dùng. SSD, RetinaNet, RT-DETR và các tracker SORT, DeepSORT, BoT-SORT, OC-SORT chỉ được khảo sát (Bảng~\ref{tab:method_roles}).
+
+\subsection*{Hạn chế}
+
+\begin{itemize}
+    \item \textbf{Chưa có ground truth số lượt qua vạch.} Nhãn chỉ có trên các khung hình rời, khoảng một khung hình mỗi giây và không có ID, nên chưa tính được sai số đếm lượt, IDF1 hay MOTA. Vạch và tham số gợi ý cho 16 video được chọn bằng tiêu chí thay thế (số lượt ``sạch'').
+    \item \textbf{Cảnh đông chưa ổn định.} Ở các video có hàng xe đứng chờ ngay cổng (v3, v7, v9, v10, v12) vẫn còn 47--72 track quay đầu trong 180 giây và số lượt đổi đáng kể khi đổi bề rộng dải trễ; không vị trí vạch nào ổn định hẳn.
+    \item \textbf{Mỗi cấu hình chỉ huấn luyện một lần.} Bootstrap đo được độ dao động do chọn ảnh kiểm thử nhưng không đo được dao động giữa các lần huấn luyện, nên các chênh lệch cỡ 0,01 chỉ được xem là cải thiện nhỏ.
+    \item \textbf{Dữ liệu còn mỏng ở vài chỗ.} Tập kiểm thử cổng chỉ có 59 xe đạp; tầng hầm chỉ có hai video, ít xe, và ở đó mô hình COCO gốc vẫn tốt hơn mô hình fine-tune. Mỗi khung giờ chỉ có một lần quay, nên các nhận xét về giờ cao điểm mới là xu hướng.
+    \item \textbf{Các nhánh so sánh dùng điều kiện khác nhau.} Nhánh R-CNN và nhánh RF-DETR dùng công cụ chấm khác ultralytics; RF-DETR có v10 trong tập huấn luyện và chưa được đo tốc độ.
+    \item \textbf{Nhãn khởi đầu tạo từ mô hình COCO} nên ở những chỗ hộp không phải chỉnh, mô hình COCO có thể được lợi một phần khi chấm mAP50-95.
+\end{itemize}
+
+\subsection*{Bài học rút ra}
+
+\begin{itemize}
+    \item mAP cao trên dữ liệu công khai không nói lên chất lượng ở nơi triển khai (exp01). Khoảng cách miền ở cổng trường nằm ở mật độ, che khuất, ánh sáng và góc nhìn, nên dữ liệu tự quay và tự gán nhãn là bắt buộc.
+    \item Chia tập theo video và cố ý để một video làm vùng đệm giữa huấn luyện và kiểm thử (v10) quan trọng không kém việc chọn mô hình: chia theo khung hình sẽ cho mAP cao giả.
+    \item Mô hình có mAP cao nhất chưa chắc đếm đúng nhất. Ngưỡng conf phải được chọn và kiểm tra theo sai số đếm.
+    \item Với bộ đếm qua vạch, vị trí vạch ảnh hưởng tới kết quả nhiều hơn các tham số; vạch nên đặt ở chỗ dòng người và xe đã đi đều, không ở chỗ đứng chờ.
+    \item Muốn mô hình tổng quát hơn thì cộng thêm dữ liệu đa dạng, không thay thế dữ liệu của đúng nơi triển khai (exp06 so với exp07).
+    \item Khi dò tham số trên một lưới giá trị, cần kiểm tra giá trị tối ưu có nằm ở biên lưới không; nếu có, phải mở rộng lưới.
+\end{itemize}
+
+\section{Hướng phát triển}
+\label{section:6.2}
+
+\subsection{Đánh giá đếm lượt bằng đếm tay}
+
+Việc cần làm trước tiên là đếm tay số lượt qua vạch trên một số đoạn video, ưu tiên các video đông có hàng xe chờ ở cổng (v3, v7, v9, v10, v12), nơi bộ đếm kém ổn định nhất. Có số đếm tay thì tính được sai số đếm lượt theo từng khung thời gian, và công cụ chọn vạch sẵn có (Mục~\ref{section:5.4}) có thể chọn lại vạch, $k$, $c$, $m$ theo sai số thật thay vì tiêu chí thay thế. Nếu gán thêm ID cho một đoạn ngắn liên tục thì cũng tính được IDF1 và MOTA.
+
+\subsection{So sánh các thuật toán theo vết}
+
+Khi đã có số đếm tay, có thể so sánh tracker một cách công bằng: chạy mô hình phát hiện một lần, lưu hộp, rồi cho ByteTrack, BoT-SORT (có và không có bù chuyển động camera), OC-SORT và StrongSORT chạy trên cùng bộ hộp đó, với cùng vạch và cùng bộ đếm. Thước đo là sai số đếm lượt và số track quay đầu. Nhóm ước tính phần chạy thử mất khoảng 2,5 đến 3 giờ, chưa kể thời gian đếm tay.
+
+\subsection{Cải thiện mô hình phát hiện}
+
+\begin{itemize}
+    \item Vật nhỏ: với người cao dưới 32 điểm ảnh, recall của exp02 chỉ là 0,64. Có thể thử \texttt{imgsz} 1280 hoặc cắt ảnh thành các lát chồng nhau (SAHI~\cite{akyon2022sahi}), và đo lại tốc độ vì cả hai cách đều chậm hơn.
+    \item Dữ liệu: thêm cảnh giờ cao điểm, thêm ảnh có xe đạp ở cổng và thêm dữ liệu tầng hầm; hoặc chọn mô hình theo bối cảnh khi bối cảnh khác hẳn cổng.
+    \item Huấn luyện mỗi cấu hình với nhiều seed để đo dao động giữa các lần huấn luyện.
+    \item Chạy RF-DETR qua giao diện (bộ chuyển đổi đã có sẵn, Mục~\ref{section:5.7}) trên cùng video và cùng vạch, để đo tốc độ và sai số đếm thay vì chỉ so mAP.
+\end{itemize}
+
+\subsection{Mở rộng hệ thống}
+
+\begin{itemize}
+    \item Xuất kết quả ra Excel và cho chọn tracker ngay trên giao diện.
+    \item Nhận luồng camera trực tiếp thay vì chỉ file video; pipeline hiện đạt khoảng 11 khung hình mỗi giây trên GPU tích hợp, đủ cho xử lý gần thời gian thực.
+    \item Quay nhiều ngày ở cùng các khung giờ để kết luận chắc chắn về giờ cao điểm và xu hướng lưu lượng theo ngày trong tuần.
+\end{itemize}
+
+\end{document}

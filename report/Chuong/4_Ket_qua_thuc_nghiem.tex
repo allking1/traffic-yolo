@@ -1,0 +1,1078 @@
+\documentclass[../main.tex]{subfiles}
+\begin{document}
+
+% ============================================================
+% CHƯƠNG 4: THỰC NGHIỆM VÀ ĐÁNH GIÁ
+% Nguồn số liệu (repo traffic-yolo): EXPERIMENTS.md, docs/dataset_gate_v1.md,
+% work/datasets/gate_v2/stats.md, docs/exp02_05_results.md, docs/exp06_07_results.md,
+% docs/newscene_zeroshot.md, docs/tracking_counting.md, docs/count_presets.md,
+% exports/tables/gate_v2_test_full320.json. Họ R-CNN: số do thành viên nhánh
+% two-stage đo. RF-DETR: rfdetr_training_results.md.
+% ============================================================
+
+Chương này đánh giá hệ thống theo ba tầng: phát hiện đối tượng trên từng ảnh, theo vết qua các khung hình, và đếm lượt qua vạch. Tầng đếm là mục tiêu cuối của đề tài; hai tầng đầu được đo trước vì lỗi của chúng truyền thẳng xuống kết quả đếm. Các thực nghiệm được thiết kế để trả lời những câu hỏi sau:
+
+\begin{enumerate}[label=Q\arabic*.]
+\item Mô hình pretrained trên COCO dùng ngay được không, và fine-tune trên dữ liệu cổng trường cải thiện bao nhiêu? (Mục~\ref{section:4.3.1}, \ref{section:4.3.2})
+\item Khởi tạo từ COCO so với train từ đầu khác nhau thế nào khi chỉ có vài trăm ảnh? (Mục~\ref{section:4.3.2})
+\item Kiến trúc nào phù hợp nhất: YOLOv8s, YOLO26s, họ R-CNN hay RF-DETR? (Mục~\ref{section:4.3.3}, \ref{section:4.3.4})
+\item Mô hình giữ được chất lượng khi gặp bối cảnh mới không, và thêm dữ liệu từ bối cảnh khác có giúp không? (Mục~\ref{section:4.3.5})
+\item Lỗi còn lại tập trung ở đâu và xử lý theo hướng nào? (Mục~\ref{section:4.4})
+\item Kết quả đếm, tốc độ xử lý và bức tranh lưu lượng tại cổng trường ra sao? (Mục~\ref{section:4.5}, \ref{section:4.6}, \ref{section:4.7})
+\end{enumerate}
+
+% ============================================================
+\section{Dữ liệu thực nghiệm}
+\label{section:4.1}
+
+\subsection{Thu thập video}
+
+Nhóm tự quay 16 video ở ba bối cảnh trong khuôn viên trường, đặt tên theo tòa nhà gần nhất: D3 (cổng trường), D7 (lối vào điểm trông giữ xe) và C8 (lối xuống tầng hầm). Video D3 là bối cảnh triển khai chính. D7 và C8 được quay thêm để kiểm tra khả năng tổng quát hóa. Mọi video có độ phân giải $1920\times1080$, quay từ trên cao bằng điện thoại đặt trên chân máy. Thời điểm quay lấy từ metadata của file và được ghi lại cho từng video (Bảng~\ref{tab:videos}).
+
+% Nguồn: configs/videos.yaml; độ dài và fps đo trực tiếp bằng OpenCV.
+\begin{table}[htbp]
+\centering
+\small
+\caption{Danh sách 16 video tự thu thập}
+\label{tab:videos}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.50\hsize\centering\arraybackslash}X|>{\hsize=1.05\hsize\centering\arraybackslash}X|>{\hsize=0.55\hsize\centering\arraybackslash}X|>{\hsize=0.45\hsize\centering\arraybackslash}X|>{\hsize=1.85\hsize\raggedright\arraybackslash}X|>{\hsize=1.60\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Video} & \textbf{Thời điểm quay} & \textbf{Dài (s)} & \textbf{fps} & \textbf{Bối cảnh, điều kiện} & \textbf{Tập} \\
+\hline
+v1 & 29/09 07:57 & 60 & 30 & D3, sáng, thưa & train \\
+\hline
+v2 & 29/09 12:18 & 61 & 30 & D3, trưa, đông & train \\
+\hline
+v3 & 05/10 14:08 & 181 & 60 & D3, chiều, rất đông & train \\
+\hline
+v4 & 05/10 14:30 & 194 & 60 & D3, chiều, thưa & train \\
+\hline
+v5 & 07/12 09:43 & 600 & 60 & D3, sáng nắng gắt, thưa & train (phút 0--7), val (phút 8--10) \\
+\hline
+v6 & 07/12 11:29 & 612 & 60 & D3, trưa, giờ ra về & test \\
+\hline
+v9 & 07/12 17:26 & 317 & 60 & D3, chạng vạng, đông nhất & test \\
+\hline
+v10 & 07/12 17:32 & 303 & 60 & D3, tối, rất đông & val \\
+\hline
+v7 & 07/12 17:39 & 302 & 60 & D3, tối, đông rồi thưa dần & train \\
+\hline
+v8 & 07/12 17:44 & 301 & 60 & D3, tối hẳn, thưa & train \\
+\hline
+v11 & 08/12 10:09 & 301 & 60 & D7, sáng, nhiều xe đạp & train \\
+\hline
+v12 & 08/12 10:14 & 301 & 30 & D3 nhìn từ góc cao, điện thoại khác & test \\
+\hline
+v13 & 08/12 10:19 & 119 & 60 & C8, camera ngang, thưa & test \\
+\hline
+v14 & 08/12 10:21 & 311 & 60 & C8, camera ngang, thưa & test \\
+\hline
+v15 & 10/12 17:20 & 467 & 60 & D7, chạng vạng & train (giây 0--408) \\
+\hline
+v16 & 10/12 17:29 & 305 & 60 & D7, tối, đông & val \\
+\hline
+\end{tabularx}
+\tabnote{D3: cổng trường; D7: lối giữ xe; C8: lối tầng hầm.}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig4_1_scenes.jpg}
+\caption{Bốn góc quay trong dữ liệu (đã tô đen ngoài ROI)}
+\label{fig:dataset_samples}
+\end{figure}
+
+Cảnh cổng trường có ba đặc điểm gây khó cho mô hình: mật độ rất cao vào giờ tan học (v9, v10 có trung bình 58--75 người trong ROI mỗi khung hình), che khuất nặng giữa các xe máy đi sát nhau, và nhiều đối tượng nhỏ ở xa camera. Ngoài ra, camera bị trôi trong lúc quay. Đo bằng phép biến đổi homography so với khung hình đầu, khung hình v3 dịch dọc tới khoảng 155--180~px và v4 tới 130--185~px. Giả định ``camera cố định'' vì vậy không đúng với dữ liệu thật; Mục~\ref{section:4.1.4} trình bày cách xử lý.
+
+\subsection{Dữ liệu công khai}
+
+Ba nguồn dữ liệu công khai được dùng ở giai đoạn đầu và ở nhánh so sánh (Bảng~\ref{tab:data_sources}). Hai bộ ảnh camera giao thông, Intersection Traffic và SoICT-24, không có lớp người, và hộp xe máy trong cả hai bộ bao luôn người lái, khác với quy ước của nhóm (Mục~\ref{section:4.1.3}). CrowdHuman ngược lại chỉ có người. Vì vậy dữ liệu công khai chỉ dùng cho thí nghiệm mốc exp01 và để tiền huấn luyện nhánh Faster R-CNN. Mọi số liệu đánh giá trong chương đều đo trên tập kiểm thử của dữ liệu tự thu thập.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Các nguồn dữ liệu và vai trò trong thực nghiệm}
+\label{tab:data_sources}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.44\hsize\raggedright\arraybackslash}X|>{\hsize=1.15\hsize\raggedright\arraybackslash}X|>{\hsize=0.74\hsize\raggedright\arraybackslash}X|>{\hsize=0.66\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Nguồn} & \textbf{Nội dung} & \textbf{Lớp} & \textbf{Vai trò} \\
+\hline
+Tự thu thập (D3, D7, C8) & 16 video, 1.175 ảnh có nhãn, $1920\times1080$ & person, bicycle, motorbike & Huấn luyện và đánh giá chính \\
+\hline
+Intersection Traffic~\cite{intersection_traffic} (Roboflow) và SoICT-24~\cite{soict2024} & Camera giao thông Việt Nam, 10.685 ảnh train, 1.326 ảnh val & bicycle, motorbike, car, large vehicle & Thí nghiệm mốc exp01 \\
+\hline
+SoICT-24~\cite{soict2024} & Phương tiện giao thông Việt Nam & motorbike, car, bus, truck & Tiền huấn luyện nhánh Faster R-CNN \\
+\hline
+CrowdHuman~\cite{shao2018crowdhuman} & Người trong cảnh đông & person & Tiền huấn luyện nhánh Faster R-CNN \\
+\hline
+\end{tabularx}
+\end{table}
+
+\subsection{Quy trình gán nhãn}
+\label{section:4.1.3}
+
+Nhóm gán nhãn trên Roboflow với ba lớp \textit{person}, \textit{bicycle} và \textit{motorbike}, theo quy ước của COCO~\cite{lin2014coco}: mọi người đều có hộp \textit{person}, kể cả người lái và người ngồi sau; hộp xe chỉ bao chiếc xe (Hình~\ref{fig:labels}). Quy ước này khớp với mô hình pretrained, nên không phải học lại khái niệm ``người'' từ đầu, và cho phép bước đếm tách người đi bộ khỏi người trên xe ở cấp track (Mục~\ref{section:5.3}). Nhóm không gán nhãn ô tô và xe lớn (\textit{car}, \textit{large\_vehicle}) vì trên 300 khung hình đầu tiên, ROI chỉ có 0 ô tô và 1 xe lớn. Ô tô lọt vào ROI được để làm nền, nên hệ thống không đếm ô tô.
+
+Nhãn khởi đầu do mô hình COCO pretrained YOLO11x~\cite{jocher2023yolov8} gán sẵn, chạy ở hai độ phân giải (1280 và 1920~px) rồi gộp kết quả. Sau đó nhóm tự tay chỉnh sửa và kiểm tra toàn bộ 1.175 ảnh: thêm vật bị sót, xóa hộp sai, chỉnh hộp lệch. Các quy tắc thống nhất trong nhóm gồm: giữ vật bị che nếu nhận ra chắc chắn lớp và thấy từ khoảng một phần ba trở lên; bỏ những mảnh chỉ thấy một bánh xe, đuôi xe hay cái mũ; vật vắt qua mép ROI thì hộp chỉ bao phần nhìn thấy; giữ nhãn nhất quán giữa các khung hình liền nhau.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig4_3_labels.jpg}
+\caption{Nhãn theo quy ước COCO ở v9 (trái) và v11 (phải)}
+\label{fig:labels}
+\end{figure}
+
+Ở lối giữ xe (v11, v15, v16), hộp xe máy cao hơn rộng (tỷ lệ cao/rộng 1,52--1,63, so với 0,66--0,93 ở video cổng) vì camera nhìn dọc lối đi (Hình~\ref{fig:labels}, bên phải), nhưng quy ước gán nhãn vẫn như ở cổng: tỷ lệ xe máy có người lái mang hộp \textit{person} riêng ở ba video này là 83\%, 78\% và 85\%, trong khoảng 68--95\% của các video cổng. Toàn bộ dữ liệu theo một quy ước duy nhất.
+
+\subsection{Tiền xử lý ảnh đầu vào}
+\label{section:4.1.4}
+
+\textbf{Tô đen ngoài ROI.} Mỗi góc đặt máy có một đa giác ROI chỉ giữ lối đi qua cổng và sân trước cổng. Phần đường phố (xe chạy ngang, không qua cổng), bãi xe đỗ và khu mái che bị tô đen ở cả lúc gán nhãn, lúc train lẫn lúc suy luận. Cách này giảm công gán nhãn, loại nguồn đếm nhầm, và giữ ảnh đầu vào lúc suy luận giống hệt ảnh lúc train.
+
+\textbf{Bù rung camera.} Vì camera trôi, đa giác ROI vẽ cố định theo pixel sẽ lệch khỏi cổng tới khoảng 17\% chiều cao khung hình. Với mỗi khung hình, hệ thống tìm điểm đặc trưng ORB~\cite{rublee2011orb} trên nền tĩnh, ghép với khung hình tham chiếu và ước lượng homography bằng RANSAC~\cite{fischler1981ransac} (Mục~\ref{section:3.5}), rồi dời ROI theo. Bảng~\ref{tab:stabilization} đo hiệu quả trên bốn video đầu: mọi khung hình đều ghép được, độ lệch nền giảm khoảng 60\%. Phần lệch còn lại do người, xe, lá cây và ánh sáng thay đổi, không phải do ghép sai; kiểm tra bằng mắt thấy ROI bám đúng nhà bảo vệ, trụ cổng và cầu thang (Hình~\ref{fig:camera_drift}). Với sáu video ngày 07/12, 147/147 khung hình kiểm tra ghép được, độ lệch nền giảm từ 40--60 xuống 15--32. Bước đếm cũng dùng cùng phép biến đổi để đưa điểm neo về hệ tọa độ của vạch (Mục~\ref{section:5.3}).
+
+% Nguồn: PLAN.md mục 4a, scripts/check_roi.py
+\begin{table}[htbp]
+\centering
+\small
+\caption{Hiệu quả bù rung trên v1--v4}
+\label{tab:stabilization}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.60\hsize\centering\arraybackslash}X|>{\hsize=1.10\hsize\centering\arraybackslash}X|>{\hsize=1.10\hsize\centering\arraybackslash}X|>{\hsize=1.10\hsize\centering\arraybackslash}X|>{\hsize=1.10\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Video} & \textbf{Khung hình ghép được} & \textbf{Inlier min / trung vị} & \textbf{Dịch dọc (px)} & \textbf{Lệch nền trước $\to$ sau} \\
+\hline
+v1 & 8/8 & 486 / 773 & $-8$ .. $+34$ & 32,9 $\to$ 12,3 \\
+\hline
+v2 & 8/8 & 618 / 776 & $-6$ .. $+21$ & 42,9 $\to$ 16,7 \\
+\hline
+v3 & 23/23 & 197 / 356 & $-161$ .. $+21$ & 46,6 $\to$ 16,5 \\
+\hline
+v4 & 25/25 & 336 / 447 & $-92$ .. $+95$ & 53,3 $\to$ 21,7 \\
+\hline
+\end{tabularx}
+\tabnote{Lệch nền: sai khác trung bình trên vùng nền tĩnh so với khung hình tham chiếu (thang 0--255), lấy mẫu mỗi 8 giây.}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.6\textwidth]{fig4_2_camera_drift.jpg}
+\caption{Camera trôi trong v3, v4 làm ROI cố định lệch khỏi cổng}
+\label{fig:camera_drift}
+\end{figure}
+
+\textbf{Chọn khung hình để gán nhãn.} Khung hình lân cận trong video gần như trùng nhau, nên gán nhãn mọi khung hình là lãng phí. Với tập train, nhóm chọn khoảng 70\% khung hình theo độ đông (đo bằng mức thay đổi giữa các khung hình), phần còn lại rải đều theo thời gian, để mô hình gặp nhiều cảnh khó. Với tập val và test, khung hình được rải đều theo thời gian và cách nhau tối thiểu 4 giây, để mAP phản ánh đúng phân phối thật của video.
+
+\subsection{Chia tập và thống kê}
+\label{section:4.1.5}
+
+Dữ liệu được chia theo video hoặc theo khối thời gian, không chia ngẫu nhiên theo khung hình. Nếu chia theo khung hình, hai khung hình cách nhau một giây sẽ rơi vào train và test, làm mAP cao giả. Dữ liệu có hai phiên bản:
+
+\begin{itemize}
+\item \textbf{gate\_v1} (685 ảnh, chỉ D3): train v1--v4, v5 phút 0--7, v7, v8 (480 ảnh); val v5 phút 8--10, v10 (85 ảnh); test v6, v9 (120 ảnh). Phút 7--8 của v5 là vùng đệm, không thuộc tập nào.
+\item \textbf{gate\_v2} (1.175 ảnh): thêm 220 ảnh D7 vào train (v11, v15 giây 0--408), thêm v16 vào val, và thêm v12, v13, v14 vào test. Test gồm ba phần, chấm riêng: cổng (v6, v9), cổng góc cao (v12) và tầng hầm (v13, v14). Chưa mô hình nào được train trên ảnh C8.
+\end{itemize}
+
+Cách chia này có chủ đích. Tập test chứa cảnh khó nhất (v9, giờ tan học lúc chạng vạng) và nằm xa train nhất theo thời gian: v10 quay liền trước v9 được đặt ở val để làm vùng đệm. Nếu đưa v10 vào train, ảnh train và ảnh test sẽ có cùng một đám đông cách nhau một phút. Rủi ro còn lại được chấp nhận và ghi rõ: vì v10 (val) liền v9 (test), ngưỡng conf chọn trên val có thể hợp với test hơn thực tế một chút.
+
+% Nguồn: work/datasets/gate_v2/stats.md (khớp từng số)
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Thống kê gate\_v2 theo số hộp nhãn của từng lớp}
+\label{tab:dataset_statistics}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.01\hsize\raggedright\arraybackslash}X|>{\hsize=0.61\hsize\centering\arraybackslash}X|>{\hsize=0.71\hsize\centering\arraybackslash}X|>{\hsize=1.01\hsize\centering\arraybackslash}X|>{\hsize=0.81\hsize\centering\arraybackslash}X|>{\hsize=1.12\hsize\centering\arraybackslash}X|>{\hsize=1.72\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Tập} & \textbf{Ảnh} & \textbf{person} & \textbf{motorbike} & \textbf{bicycle} & \textbf{Vật/ảnh (TB)} & \textbf{Video} \\
+\hline
+Huấn luyện & 700 & 20.526 & 8.501 & 688 & 42,5 & v1--v5, v7, v8, v11, v15 \\
+\hline
+Kiểm định & 155 & 7.085 & 2.286 & 157 & 61,5 & v5, v10, v16 \\
+\hline
+Kiểm thử & 320 & 9.330 & 3.717 & 110 & 41,1 & v6, v9, v12, v13, v14 \\
+\hline
+\textbf{Tổng} & \textbf{1.175} & \textbf{36.941} & \textbf{14.504} & \textbf{955} & & 16 video \\
+\hline
+\end{tabularx}
+\end{table}
+
+Ba đặc điểm của dữ liệu chi phối cách đọc kết quả ở các mục sau.
+
+\begin{itemize}
+\item \textbf{Lệch phân phối lớp nặng.} Ở gate\_v1, \textit{person} chiếm 69\% số hộp, \textit{motorbike} 30\%, \textit{bicycle} chỉ 0,6\% (73 hộp train, 59 hộp test). gate\_v2 nâng số xe đạp train lên 688 nhờ lối giữ xe, nhưng test cổng vẫn chỉ có 59 xe đạp. mAP lấy trung bình đều theo lớp, nên vài chục xe đạp có trọng số bằng hàng nghìn người. Vì vậy chương này luôn báo thêm \textbf{mAP của person + motorbike} bên cạnh mAP ba lớp.
+\item \textbf{Vật nhỏ.} Khi ảnh được thu về 640~px, 40\% hộp \textit{person} và 60\% hộp \textit{motorbike} của gate\_v1 cao dưới 32~px. Ở 960~px, tỷ lệ này còn 10\% và 16\%. Đây là lý do chọn \texttt{imgsz} = 960 cho mọi thí nghiệm fine-tune.
+\item \textbf{Val và test đông hơn train} (57--66 so với 38 vật mỗi ảnh ở gate\_v1), do cố ý chọn cảnh khó để đánh giá. mAP test vì thế thấp hơn mAP train.
+\end{itemize}
+
+% ============================================================
+\section{Thiết lập thực nghiệm}
+\label{section:4.2}
+
+\subsection{Môi trường}
+
+Ba môi trường được dùng cho ba việc khác nhau (Bảng~\ref{tab:env_thucnghiem}). Tốc độ chỉ so sánh được giữa các phép đo trên cùng một máy.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Môi trường thực nghiệm}
+\label{tab:env_thucnghiem}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.47\hsize\raggedright\arraybackslash}X|>{\hsize=1.08\hsize\raggedright\arraybackslash}X|>{\hsize=1.45\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Việc} & \textbf{Phần cứng} & \textbf{Phần mềm} \\
+\hline
+Train và chấm YOLO & Kaggle, 2 GPU Tesla T4 (mỗi run một GPU) & Python 3, ultralytics 8.4.220 (ghim phiên bản) \\
+\hline
+Train và chấm họ R-CNN & Laptop Intel Core i5-12500H, RTX 3050 Laptop 4~GB, RAM 38~GB & Ubuntu 24.04.5, Python 3.12.12, PyTorch 2.6.0 + CUDA 12.4, ultralytics 8.4.192 \\
+\hline
+Train RF-DETR & Colab, Tesla T4 16~GB & gói \texttt{rfdetr}, mixed precision \\
+\hline
+Giao diện và đếm & Laptop Intel Core Ultra 5 125H, GPU tích hợp Intel Arc & OpenVINO, Gradio, ultralytics 8.4.220 \\
+\hline
+\end{tabularx}
+\end{table}
+
+\subsection{Danh sách thí nghiệm}
+
+Mỗi thí nghiệm YOLO chỉ thay đổi một yếu tố so với mốc exp02 (Bảng~\ref{tab:experiments}). Khối tham số train được ghim giống hệt nhau ở mọi run: 200 epoch, dừng sớm với \texttt{patience} = 50, AdamW với $lr_0 = 0{,}001429$, batch 16, \texttt{imgsz} = 960, seed 0, augmentation mặc định của ultralytics. $lr_0$ được ghi tường minh (đúng giá trị mà chế độ \texttt{optimizer=auto} chọn ở quy mô này) để hai kiến trúc chắc chắn được train bằng cùng optimizer. Một bài kiểm thử tự động xác nhận các config chỉ khác nhau ở trường được phép thay đổi.
+
+% Nguồn: EXPERIMENTS.md, docs/exp02_05_design.md
+\begin{table}[htbp]
+\centering
+\small
+\caption{Các thí nghiệm YOLO}
+\label{tab:experiments}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.47\hsize\raggedright\arraybackslash}X|>{\hsize=1.26\hsize\raggedright\arraybackslash}X|>{\hsize=0.79\hsize\raggedright\arraybackslash}X|>{\hsize=1.66\hsize\raggedright\arraybackslash}X|>{\hsize=1.18\hsize\raggedright\arraybackslash}X|>{\hsize=0.63\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Run} & \textbf{Kiến trúc} & \textbf{Khởi tạo} & \textbf{Dữ liệu train} & \textbf{Khác mốc ở} & \textbf{Train} \\
+\hline
+B0 & YOLOv8s, YOLO26s & COCO & không train & (mốc zero-shot) & -- \\
+\hline
+exp01 & YOLO11s, 640~px & COCO & 10.685 ảnh công khai & dữ liệu công khai & 2 giờ 02 \\
+\hline
+\textbf{exp02} & YOLOv8s & COCO & gate\_v1, 480 ảnh D3 & (mốc) & 32 phút \\
+\hline
+exp03 & YOLO26s & COCO & như exp02 & kiến trúc & 34 phút \\
+\hline
+exp04 & YOLOv8s & ngẫu nhiên & như exp02 & khởi tạo & 51 phút \\
+\hline
+exp05 & YOLO26s & ngẫu nhiên & như exp02 & kiến trúc, khởi tạo & 75 phút \\
+\hline
+\textbf{exp06} & YOLOv8s & COCO & gate\_v2, 700 ảnh (480 D3 + 220 D7) & thêm 220 ảnh D7 & 54 phút \\
+\hline
+exp07 & YOLOv8s & COCO & 480 ảnh (260 D3 + 220 D7) & thay 220 ảnh D3 bằng D7 & 32 phút \\
+\hline
+\end{tabularx}
+\tabnote{Thời gian train đo trên một GPU T4.}
+\end{table}
+
+\subsection{Giao thức đánh giá}
+
+\begin{itemize}
+\item mAP được tính bằng \texttt{model.val} của ultralytics ở \texttt{imgsz} = 960, ngưỡng conf 0,001. Số chạy lại trên máy local khớp đúng số trên Kaggle (exp02: 0,5437; B0: 0,3331), nên cách chấm tái lập được.
+\item Ngưỡng conf vận hành được chọn theo F1 lớn nhất trên tập val, không bao giờ trên test. Mọi phân tích lỗi và sai số đếm dùng ngưỡng này.
+\item Để biết một chênh lệch có thật hay chỉ do chọn ảnh test, nhóm dùng bootstrap theo cặp~\cite{efron1979bootstrap}: lấy mẫu lại tập test 500--1.000 lần, chấm mọi mô hình trên cùng một mẫu rồi lấy hiệu, báo khoảng tin cậy 95\%. Với gate\_v2, mẫu được lấy theo khối 30 giây~\cite{kunsch1989block}, vì các khung hình liền nhau không độc lập.
+\item Mỗi cấu hình chỉ train một lần (một seed). Bootstrap không đo được dao động giữa các lần train, nên hiệu cỡ 0,01 chỉ được đọc là ``cải thiện nhỏ''.
+\end{itemize}
+
+% ============================================================
+\section{Kết quả phát hiện đối tượng}
+\label{section:4.3}
+
+\subsection{Mốc so sánh và khoảng cách miền dữ liệu}
+\label{section:4.3.1}
+
+Thí nghiệm này kiểm tra liệu có thể bỏ qua việc tự gán nhãn hay không, bằng hai cách: dùng thẳng mô hình COCO (B0), hoặc fine-tune trên dữ liệu giao thông công khai (exp01).
+
+\textbf{exp01} fine-tune YOLO11s~\cite{jocher2023yolov8} trên 10.685 ảnh công khai, đạt mAP50 0,871 và mAP50-95 0,644 trên tập val công khai. Chạy trên video cổng thì mô hình mắc ba lỗi hệ thống. (1) Người đi bộ bị nhận thành xe máy, vì bộ lớp công khai không có \textit{person}: trong dữ liệu train, gần như mọi hình người đều ngồi trên xe máy, nên mô hình học rằng ``có hình người tức là có xe máy''. (2) Gần như không phát hiện ô tô (0,01 hộp mỗi khung hình, so với 2,12 của mô hình COCO), do dữ liệu công khai nhìn từ trên cao xuống còn ô tô ở cổng nằm xa và nhìn ngang. (3) Sót nhiều xe trong cụm đông: ở một khung hình có khoảng 25 xe, exp01 chỉ bắt được 10. mAP 0,871 trên dữ liệu công khai vì vậy không nói gì về chất lượng ở cổng trường. Khoảng cách miền dữ liệu (domain gap) giữa camera giao thông và cảnh cổng là lý do nhóm tự gán nhãn dữ liệu cổng.
+
+\textbf{B0} (YOLOv8s và YOLO26s pretrained COCO, không train) đạt mAP50-95 0,333 và 0,346 trên test cổng (Bảng~\ref{tab:main_results}). Hai mô hình này khá tốt ở cảnh thưa ban ngày, nhưng sụp ở cảnh tối và đông (Mục~\ref{section:4.3.2}).
+
+\subsection{Fine-tune và transfer learning}
+\label{section:4.3.2}
+
+Thí nghiệm này dùng ma trận $2\times2$ (kiến trúc $\times$ khởi tạo, exp02--exp05) để tách tác dụng của fine-tune, của trọng số pretrained và của kiến trúc. Bảng~\ref{tab:main_results} là kết quả chính trên test cổng (120 ảnh: 5.101 người, 1.718 xe máy, 59 xe đạp).
+
+% Nguồn: docs/exp02_05_results.md mục 2 (số Kaggle, model.val)
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Kết quả trên test cổng gate\_v1 (120 ảnh)}
+\label{tab:main_results}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.35\hsize\raggedright\arraybackslash}X|>{\hsize=1.25\hsize\raggedright\arraybackslash}X|>{\hsize=0.75\hsize\centering\arraybackslash}X|>{\hsize=0.85\hsize\centering\arraybackslash}X|>{\hsize=0.95\hsize\centering\arraybackslash}X|>{\hsize=0.95\hsize\centering\arraybackslash}X|>{\hsize=0.95\hsize\centering\arraybackslash}X|>{\hsize=0.95\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Mô hình} & \textbf{Khởi tạo} & \textbf{mAP50} & \textbf{mAP50-95} & \textbf{mAP50-95 PM} & \textbf{AP50 person} & \textbf{AP50 bicycle} & \textbf{AP50 motorbike} \\
+\hline
+B0 YOLOv8s & COCO, không train & 0,512 & 0,333 & 0,362 & 0,666 & 0,394 & 0,478 \\
+\hline
+B0 YOLO26s & COCO, không train & 0,525 & 0,346 & 0,372 & 0,599 & 0,410 & 0,565 \\
+\hline
+\textbf{exp02 YOLOv8s} & COCO, fine-tune & \textbf{0,782} & \textbf{0,544} & \textbf{0,590} & \textbf{0,902} & \textbf{0,594} & \textbf{0,850} \\
+\hline
+exp03 YOLO26s & COCO, fine-tune & 0,769 & 0,524 & 0,586 & 0,900 & 0,559 & 0,849 \\
+\hline
+exp04 YOLOv8s & ngẫu nhiên & 0,675 & 0,431 & 0,522 & 0,872 & 0,323 & 0,831 \\
+\hline
+exp05 YOLO26s & ngẫu nhiên & 0,688 & 0,417 & 0,496 & 0,863 & 0,382 & 0,820 \\
+\hline
+\end{tabularx}
+\tabnote{PM: trung bình của person và motorbike. Chấm bằng \texttt{model.val}, mỗi cấu hình một seed.}
+\end{table}
+
+% Nguồn: docs/exp02_05_results.md mục 3
+\begin{table}[htbp]
+\centering
+\small
+\caption{Chênh lệch theo cặp và khoảng tin cậy 95\%}
+\label{tab:bootstrap_v1}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.22\hsize\raggedright\arraybackslash}X|>{\hsize=0.99\hsize\centering\arraybackslash}X|>{\hsize=0.99\hsize\centering\arraybackslash}X|>{\hsize=0.80\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{So sánh (A $-$ B)} & \textbf{$\Delta$ mAP50-95} & \textbf{$\Delta$ mAP50-95 PM} & \textbf{Kết luận} \\
+\hline
+exp02 (fine-tune) $-$ B0 YOLOv8s & +0,211 [0,182; 0,242] & +0,229 [0,218; 0,239] & Fine-tune giúp rất rõ \\
+\hline
+exp03 (fine-tune) $-$ B0 YOLO26s & +0,166 [0,136; 0,197] & +0,220 [0,208; 0,232] & Fine-tune giúp rất rõ \\
+\hline
+exp02 (COCO) $-$ exp04 (ngẫu nhiên) & +0,119 [0,087; 0,152] & +0,068 [0,062; 0,073] & Pretrained hơn rõ \\
+\hline
+exp03 (COCO) $-$ exp05 (ngẫu nhiên) & +0,102 [0,073; 0,132] & +0,091 [0,084; 0,097] & Pretrained hơn rõ \\
+\hline
+exp02 (v8s) $-$ exp03 (26s) & +0,032 [0,011; 0,054] & +0,006 [0,000; 0,010] & Gần như hòa ở PM \\
+\hline
+\end{tabularx}
+\tabnote{Bootstrap 500 lần trên 120 ảnh test cổng.}
+\end{table}
+
+Ba kết quả rút ra:
+
+\begin{enumerate}
+\item \textbf{Fine-tune trên cảnh cổng là yếu tố lớn nhất}: mAP50-95 tăng +0,17 đến +0,21 so với mô hình COCO chưa train. Bảng~\ref{tab:per_scene_v1} cho thấy phần tăng nằm gần hết ở cảnh tối và đông. Ở v5 (sáng, thưa), B0 đã đạt 0,66--0,73, gần với mô hình fine-tune. Ở v10 (tối, rất đông), B0 chỉ còn 0,23--0,25, còn exp02 giữ được 0,45. Recall của B0 rơi từ 0,82 ở cảnh dưới 30 vật xuống 0,40 ở cảnh từ 90 vật trở lên; exp02 giữ được 0,80. Khoảng cách miền của cảnh cổng nằm ở mật độ, che khuất, ánh sáng yếu và vùng tô đen ngoài ROI, không nằm ở bản thân các lớp.
+\item \textbf{Trọng số pretrained hơn train từ đầu +0,10 đến +0,12 mAP50-95}, và mất nhiều nhất ở lớp hiếm: AP50 của \textit{bicycle} giảm từ 0,594 xuống 0,323 khi bỏ trọng số COCO. Với person và motorbike, chênh lệch nhỏ hơn (0,07--0,09). Pretrained giúp nhiều nhất đúng ở chỗ dữ liệu ít. Run pretrained cũng hội tụ nhanh hơn khoảng 5 lần: epoch tốt nhất là 38--76, so với 164--172 của run train từ đầu (Hình~\ref{fig:val_curves}).
+\item \textbf{YOLOv8s và YOLO26s gần như hòa ở person và motorbike} (chênh 0,006, nằm trong mức dao động giữa các lần train). Phần hơn 0,03 mAP tổng của v8s đến chủ yếu từ 59 xe đạp. Mục~\ref{section:4.3.3} phân tích thêm.
+\end{enumerate}
+
+% Nguồn: docs/exp02_05_results.md mục 4 (số chạy lại local)
+\begin{table}[htbp]
+\centering
+\small
+\caption{mAP50-95 theo từng video của gate\_v1}
+\label{tab:per_scene_v1}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.76\hsize\raggedright\arraybackslash}X|>{\hsize=0.81\hsize\centering\arraybackslash}X|>{\hsize=0.81\hsize\centering\arraybackslash}X|>{\hsize=0.81\hsize\centering\arraybackslash}X|>{\hsize=0.81\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Mô hình} & \textbf{v5 sáng, thưa} & \textbf{v10 tối, rất đông} & \textbf{v6 trưa, thưa} & \textbf{v9 chạng vạng, đông nhất} \\
+\hline
+B0 YOLOv8s & 0,663 & 0,246 & 0,439 & 0,308 \\
+\hline
+B0 YOLO26s & 0,727 & 0,234 & 0,474 & 0,321 \\
+\hline
+exp02 YOLOv8s COCO & 0,700 & 0,446 & 0,590 & 0,526 \\
+\hline
+exp03 YOLO26s COCO & 0,776 & 0,446 & 0,523 & 0,499 \\
+\hline
+exp04 YOLOv8s ngẫu nhiên & 0,603 & 0,366 & 0,426 & 0,414 \\
+\hline
+exp05 YOLO26s ngẫu nhiên & 0,520 & 0,357 & 0,409 & 0,395 \\
+\hline
+\end{tabularx}
+\tabnote{Số chạy lại trên máy local, thấp hơn số Kaggle 0,01--0,02 nhưng giữ nguyên thứ hạng.}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{fig4_4_val_curves.jpg}
+\caption{mAP50-95 trên val theo epoch của exp02--exp05}
+\label{fig:val_curves}
+\end{figure}
+
+Hình~\ref{fig:b0_vs_exp06} minh họa khác biệt trên cùng một khung hình đông của v9: mô hình COCO chưa train chỉ bắt được 27 trong 54 người, mô hình fine-tune bắt được 51.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig4_9_b0_vs_exp06.jpg}
+\caption{B0 (trái) và exp06 (phải) trên cùng một khung hình v9}
+\label{fig:b0_vs_exp06}
+\end{figure}
+
+\subsection{So sánh YOLOv8s và YOLO26s}
+\label{section:4.3.3}
+
+Hai phiên bản khác nhau ở bốn điểm kiến trúc (Bảng~\ref{tab:yolo_arch}, đối chiếu mã nguồn ultralytics 8.4.220). Điểm quan trọng nhất với bài toán đếm là YOLO26~\cite{jocher2026yolo26} không cần NMS (Mục~\ref{section:3.2.2}): head một-đối-một chỉ cho một dự đoán mỗi vật, nên bỏ được một siêu tham số (ngưỡng IoU của NMS) vốn phải tinh chỉnh giữa hai rủi ro: nuốt mất xe đi sát nhau, hoặc để lọt hộp trùng gây đếm dư.
+
+% Nguồn: docs/exp02_05_design.md, docs/exp02_05_results.md mục 7
+\begin{table}[htbp]
+\centering
+\small
+\caption{So sánh kiến trúc và chi phí của YOLOv8s và YOLO26s}
+\label{tab:yolo_arch}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.59\hsize\raggedright\arraybackslash}X|>{\hsize=1.02\hsize\raggedright\arraybackslash}X|>{\hsize=1.39\hsize\raggedright\arraybackslash}X|}
+\hline
+ & \textbf{YOLOv8s} & \textbf{YOLO26s} \\
+\hline
+Khối backbone/neck & C2f & C3k2, thêm C2PSA (self-attention theo vị trí) cuối backbone \\
+\hline
+Head & Tách nhánh phân lớp và hồi quy, anchor-free & Hai head: một-đối-nhiều (o2m) và một-đối-một (o2o) \\
+\hline
+Hồi quy hộp & DFL, mỗi cạnh là phân phối trên 16 bin & Bỏ DFL, mỗi cạnh hồi quy thẳng một số \\
+\hline
+Gán nhãn khi train & TAL, top-10 mẫu dương mỗi vật & o2m: TAL top-10; o2o: thu về 1 mẫu dương mỗi vật \\
+\hline
+Hậu xử lý & NMS (ngưỡng conf và IoU) & Không cần NMS \\
+\hline
+Tham số / GFLOPs & 11,1 M / 64,5 & 10,0 M / 51,9 \\
+\hline
+Suy luận (ms/ảnh, fp16) & 12,6--13,2 & 14,7--16,8 \\
+\hline
+Train (s/epoch) & 15,4 & 23,0 \\
+\hline
+Epoch tốt nhất (từ COCO) & 76 & 38 \\
+\hline
+\end{tabularx}
+\tabnote{Đo trên Kaggle T4, \texttt{imgsz} 960.}
+\end{table}
+
+Trên 480 ảnh cảnh cổng, YOLO26s không hơn YOLOv8s về độ chính xác và chậm hơn 17--27\% khi suy luận trên T4, dù ít hơn 20\% FLOPs. Khối attention tận dụng GPU kém hơn convolution thuần, nên FLOPs không phản ánh tốc độ thực. Train chậm hơn khoảng 50\% vì phải train hai head với hai lượt gán nhãn TAL mỗi batch. Ưu điểm thực tế của YOLO26s là hội tụ nhanh gấp đôi và bỏ được NMS. Ở cảnh từ 90 vật trở lên, recall của exp03 thấp hơn exp02 0,05; một phần do ngưỡng conf khác nhau, một phần có thể do head một-đối-một gộp hai xe dính sát thành một dự đoán. Vì hai kiến trúc tương đương và v8s nhanh hơn, các thí nghiệm sau chỉ dùng YOLOv8s.
+
+\subsection{So sánh với kiến trúc ngoài họ YOLO}
+\label{section:4.3.4}
+
+Mục này đặt YOLO cạnh hai hướng kiến trúc khác: phát hiện hai giai đoạn (họ R-CNN, do nhóm tự cài đặt) và transformer (RF-DETR). Cả hai nhánh đều chấm trên đúng các tập test của nhóm, nhưng khác YOLO ở công cụ chấm và ở vài chi tiết dữ liệu, nên các bảng ghi rõ những khác biệt này cạnh từng dòng.
+
+\subsubsection{Họ R-CNN}
+
+R-CNN~\cite{girshick2014rcnn}, Fast R-CNN~\cite{girshick2015fast} và Faster R-CNN~\cite{ren2017faster} được cài đặt lại thay vì dùng mô hình đóng gói sẵn của TorchVision, để ba kiến trúc chỉ khác nhau ở đúng điểm cần so sánh: cách sinh vùng đề xuất và cách chia sẻ đặc trưng. Nhánh này dùng đúng cách chia gate\_v2 của nhóm.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Cấu hình các mô hình họ R-CNN}
+\label{tab:detection_config}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.72\hsize\raggedright\arraybackslash}X|>{\hsize=0.72\hsize\raggedright\arraybackslash}X|>{\hsize=1.00\hsize\raggedright\arraybackslash}X|>{\hsize=1.56\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Mô hình} & \textbf{Backbone} & \textbf{Nguồn vùng đề xuất} & \textbf{Ghi chú} \\
+\hline
+R-CNN & AlexNet & Selective Search & Tinh chỉnh CNN, SVM từng lớp, hồi quy hộp \\
+\hline
+Fast R-CNN & VGG16 & Selective Search & RoI Pooling, một lượt lan truyền cho cả ảnh \\
+\hline
+Faster R-CNN & VGG16, stride 8 & RPN (21 anchor/vị trí) & Tự cài đặt, không dùng FPN \\
+\hline
+\end{tabularx}
+\end{table}
+
+Faster R-CNN do nhóm cài đặt dùng phần trích đặc trưng của VGG16~\cite{simonyan2015vgg} (trọng số ImageNet~\cite{deng2009imagenet}), bỏ hai lớp max pooling cuối để có stride 8 và 512 kênh. RPN có 21 anchor mỗi vị trí, gồm 7 kích thước (12, 20, 32, 52, 84, 136, 220~px) nhân 3 tỷ lệ cạnh (0,5; 1,0; 2,0). Đầu RoI gồm RoI Pooling $7\times7$, hai lớp đầy đủ 4096 chiều, rồi hai nhánh phân loại và hồi quy. Lúc suy luận giữ 6.000 vùng trước NMS và 300 vùng sau NMS, NMS từng lớp ngưỡng 0,3. Stride 8 và anchor nhỏ tới 12~px là điều chỉnh có chủ đích cho cảnh cổng, nơi phần lớn đối tượng chiếm rất ít điểm ảnh.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Tham số huấn luyện họ R-CNN}
+\label{tab:experiment_parameters}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.61\hsize\raggedright\arraybackslash}X|>{\hsize=1.39\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Tham số} & \textbf{Giá trị} \\
+\hline
+Số bước huấn luyện & 6.000 bước cho mọi mô hình (R-CNN: 8 epoch tinh chỉnh CNN) \\
+\hline
+Batch & 1 ảnh/bước (Faster, Fast R-CNN); 128 vùng/batch (R-CNN) \\
+\hline
+Số RoI mỗi ảnh & 128 (Faster R-CNN), 64 (Fast R-CNN) \\
+\hline
+Learning rate & $10^{-3}$, giảm còn $10^{-4}$ ở bước 4.500 \\
+\hline
+Kích thước ảnh & Khai báo 600/1000; ảnh thực tế vào mạng $1000\times562$ \\
+\hline
+Tăng cường dữ liệu & Lật ngang, đa tỷ lệ cạnh ngắn 480/576/672/800 \\
+\hline
+NMS & 0,3 từng lớp \\
+\hline
+\end{tabularx}
+\end{table}
+
+Một chi tiết cấu hình dễ bỏ sót: ảnh $1920\times1080$ có hai hệ số co, theo cạnh ngắn là $600/1080 = 0{,}556$ và theo cạnh dài là $1000/1920 = 0{,}521$. Giá trị nhỏ hơn được dùng, nên cạnh ngắn thực tế vào mạng là 562~px chứ không phải 600~px. Đổi riêng tham số cạnh ngắn sẽ không đổi kích thước ảnh, và phép thử đa tỷ lệ mất hiệu lực nếu không co \texttt{max\_size} theo cùng tỷ lệ.
+
+Hai mô hình Faster R-CNN tinh chỉnh được khởi tạo từ checkpoint đã train 40.000 bước trên SoICT hoặc CrowdHuman rồi chạy tiếp 6.000 bước; mô hình ``từ đầu'' khởi tạo backbone bằng ImageNet và chạy đúng 6.000 bước đó. Trong 6.000 bước, tổn thất phân loại RPN giảm từ 0,093 xuống 0,035, tổn thất hồi quy RPN từ 0,140 xuống 0,082, độ chính xác đầu phân loại RoI tăng từ 0,798 lên 0,857, tốc độ 248--264~ms/bước.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Độ bao phủ của vùng đề xuất Selective Search}
+\label{tab:proposal_recall}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.98\hsize\raggedright\arraybackslash}X|>{\hsize=0.88\hsize\centering\arraybackslash}X|>{\hsize=1.07\hsize\centering\arraybackslash}X|>{\hsize=1.07\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Tập} & \textbf{Vùng/ảnh} & \textbf{Recall @IoU 0,5} & \textbf{Recall @IoU 0,7} \\
+\hline
+Huấn luyện & 6.723 & 0,939 & 0,486 \\
+\hline
+Kiểm định & 7.879 & 0,925 & 0,438 \\
+\hline
+Kiểm thử & 6.968 & 0,930 & 0,437 \\
+\hline
+\end{tabularx}
+\end{table}
+
+Selective Search~\cite{uijlings2013selective} giới hạn trần của R-CNN và Fast R-CNN: ở IoU 0,7, chưa tới một nửa số đối tượng có vùng đề xuất đủ khít (Bảng~\ref{tab:proposal_recall}). Bộ phân loại phía sau không vượt được trần này, nên mAP75 của Fast R-CNN (0,028) và R-CNN (0,026) gần bằng 0 dù mAP50 vẫn khác không.
+
+\subsubsection{RF-DETR}
+
+RF-DETR~\cite{robinson2025rfdetr} là bộ phát hiện dạng transformer, backbone DINOv2~\cite{oquab2023dinov2}, không dùng anchor và không cần NMS (Mục~\ref{section:3.2.4}). Nhóm train bản RF-DETR Large (33,9 triệu tham số, gấp khoảng ba lần YOLOv8s) ở độ phân giải 704~px, trên GPU T4, theo ba cấu hình: fine-tune trên dữ liệu V1 (685 ảnh D3), train từ đầu trên V1, và fine-tune trên V2 (1.175 ảnh). Tập test trùng khớp với của nhóm đến từng hộp nhãn. Khác biệt cần lưu ý:
+\begin{itemize}
+\item \textbf{Cách chia train/val khác}: v10 nằm trong train, v7 nằm trong val (của nhóm thì ngược lại). Vì v10 quay liền trước v9 (test) với cùng một đám đông, số trên test cổng của RF-DETR có thể cao hơn thực tế.
+\item Công cụ chấm là COCO eval của gói \texttt{rfdetr}, khác \texttt{model.val} của ultralytics.
+\item Ảnh được cắt sát theo ROI trước khi thu nhỏ (giảm tỷ lệ hộp dưới 16~px từ 19,7\% xuống 7,9\% theo đo của nhánh này), và ảnh có xe đạp được nhân đôi trong train V1.
+\end{itemize}
+
+\subsubsection{Bảng so sánh}
+
+% Nguồn: EXPERIMENTS.md (YOLO); rfdetr_training_results.md (RF-DETR)
+\begin{table}[htbp]
+\centering
+\small
+\caption{So sánh trên test cổng (120 ảnh)}
+\label{tab:compare_gate}
+\begin{tabularx}{\textwidth}{|>{\hsize=2.10\hsize\raggedright\arraybackslash}X|>{\hsize=0.75\hsize\centering\arraybackslash}X|>{\hsize=1.25\hsize\centering\arraybackslash}X|>{\hsize=0.55\hsize\centering\arraybackslash}X|>{\hsize=0.60\hsize\centering\arraybackslash}X|>{\hsize=0.75\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Mô hình} & \textbf{Tham số} & \textbf{Khởi tạo} & \textbf{Chấm} & \textbf{mAP50} & \textbf{mAP50-95} \\
+\hline
+B0 YOLOv8s & 11,1 M & COCO, không train & U & 0,512 & 0,333 \\
+\hline
+exp04 YOLOv8s & 11,1 M & ngẫu nhiên & U & 0,675 & 0,431 \\
+\hline
+exp02 YOLOv8s & 11,1 M & COCO & U & 0,782 & 0,544 \\
+\hline
+RF-DETR Large, từ đầu (V1)$^\dagger$ & 33,9 M & ngẫu nhiên & R & 0,644 & 0,366 \\
+\hline
+RF-DETR Large, fine-tune (V1)$^\dagger$ & 33,9 M & pretrained & R & 0,855 & 0,606 \\
+\hline
+\end{tabularx}
+\tabnote{U: \texttt{model.val} của ultralytics; R: COCO eval của \texttt{rfdetr}. $\dagger$: v10 nằm trong tập train.}
+\end{table}
+
+% Nguồn: exports/tables/gate_v2_test_full320.json (YOLO, chấm 12/12); họ R-CNN và
+% YOLOv8m zero-shot: số của thành viên; RF-DETR: rfdetr_training_results.md
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{So sánh trên toàn bộ test gate\_v2 (320 ảnh)}
+\label{tab:detection_results}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.90\hsize\raggedright\arraybackslash}X|>{\hsize=0.55\hsize\centering\arraybackslash}X|>{\hsize=0.95\hsize\centering\arraybackslash}X|>{\hsize=1.00\hsize\centering\arraybackslash}X|>{\hsize=0.95\hsize\centering\arraybackslash}X|>{\hsize=0.75\hsize\centering\arraybackslash}X|>{\hsize=0.90\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Mô hình} & \textbf{Chấm} & \textbf{AP50 person} & \textbf{AP50 motorbike} & \textbf{AP50 bicycle} & \textbf{mAP50} & \textbf{mAP50-95} \\
+\hline
+R-CNN (AlexNet) & T & 0,081 & 0,142 & 0,094 & 0,106 & 0,042 \\
+\hline
+Fast R-CNN & T & 0,307 & 0,425 & 0,047 & 0,260 & 0,083 \\
+\hline
+Faster R-CNN từ đầu (ImageNet) & T & 0,690 & 0,719 & 0,278 & 0,563 & 0,249 \\
+\hline
+Faster R-CNN tinh chỉnh từ CrowdHuman & T & 0,766 & 0,752 & 0,176 & 0,565 & 0,264 \\
+\hline
+Faster R-CNN tinh chỉnh từ SoICT & T & 0,758 & 0,773 & 0,225 & 0,585 & 0,273 \\
+\hline
+B0 YOLOv8s (COCO, không train) & U & 0,745 & 0,598 & 0,369 & 0,571 & 0,381 \\
+\hline
+YOLOv8m @960 (COCO, không train) & T & 0,824 & 0,743 & 0,478 & 0,681 & 0,474 \\
+\hline
+exp02 YOLOv8s (gate\_v1) & U & 0,899 & 0,881 & 0,397 & 0,725 & 0,518 \\
+\hline
+\textbf{exp06 YOLOv8s (gate\_v2)} & U & 0,916 & 0,881 & 0,529 & 0,775 & 0,560 \\
+\hline
+RF-DETR Large fine-tune (V2)$^\dagger$ & R & -- & -- & -- & 0,842 & 0,599 \\
+\hline
+\end{tabularx}
+\tabnote{U: ultralytics; T: công cụ riêng của nhánh R-CNN; R: \texttt{rfdetr}. $\dagger$: v10 nằm trong tập train. --: không có số.}
+\end{table}
+
+Đọc hai bảng:
+
+\begin{itemize}
+\item \textbf{Thứ tự trong họ R-CNN tái lập đúng lịch sử phát triển}: R-CNN (0,106) $<$ Fast R-CNN (0,260) $<$ Faster R-CNN (0,563--0,585). Bước nhảy lớn nhất đến từ việc thay Selective Search bằng RPN.
+\item \textbf{YOLOv8s fine-tune hơn Faster R-CNN tự cài đặt khá xa} (mAP50-95 0,560 so với 0,273). Một phần khoảng cách đến từ công cụ chấm, nhưng mAP50-95 của Faster R-CNN thấp so với mAP50 của chính nó (tỷ lệ 0,47, so với 0,72 của exp06), cho thấy hộp kém khít; điều này khớp với việc không dùng FPN.
+\item \textbf{RF-DETR Large cho số cao nhất}: hơn exp06 +0,067 mAP50 và +0,039 mAP50-95 trên 320 ảnh. Kết quả này cần đọc cùng ba điều kiện: mô hình lớn gấp ba, v10 nằm trong train, và công cụ chấm khác. Nhánh RF-DETR chưa đo tốc độ, nên chưa so được đánh đổi độ chính xác và tốc độ. Giao diện của nhóm đã có sẵn bộ chuyển đổi cho RF-DETR (Mục~\ref{section:5.7}), nên bước tiếp theo là chạy RF-DETR trên cùng video, cùng vạch và đo sai số đếm.
+\item \textbf{Kết luận về pretrained giống nhau ở cả ba họ}: RF-DETR từ đầu kém bản fine-tune 0,239 mAP50-95 và tốn thời gian gấp 2,6 lần (8 giờ 07 so với 3 giờ 07); YOLOv8s từ đầu kém 0,113; Faster R-CNN từ ImageNet kém bản tiền huấn luyện thêm trên SoICT 0,024. Với vài trăm ảnh, trọng số pretrained quan trọng hơn lựa chọn kiến trúc.
+\end{itemize}
+
+\subsubsection{Ngưỡng vận hành và ngưỡng NMS}
+
+Nhánh R-CNN cũng chọn ngưỡng conf vận hành theo F1 trên val, riêng cho từng lớp (Bảng~\ref{tab:operating_conf}). Ngưỡng tối ưu của lớp \textit{person} chênh khoảng mười lần giữa hai kiến trúc (0,225 so với 0,022): thang điểm tin cậy của mỗi kiến trúc khác nhau, nên không dùng chung một ngưỡng cho các mô hình. Bảng này còn cho một bài học về cách dò ngưỡng: lưới bắt đầu từ 0,05 trả về đúng 0,050 cho \textit{person} của YOLOv8m, tức ngưỡng tối ưu nằm ở biên lưới. Mở rộng lưới xuống 0,002 cho ngưỡng thật là 0,022 với F1 cao hơn (0,737 so với 0,716). Khi dò tham số, luôn phải kiểm tra giá trị tìm được có nằm ở biên lưới không.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Ngưỡng conf theo lớp chọn trên val gate\_v2}
+\label{tab:operating_conf}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.98\hsize\raggedright\arraybackslash}X|>{\hsize=0.93\hsize\raggedright\arraybackslash}X|>{\hsize=0.72\hsize\centering\arraybackslash}X|>{\hsize=1.03\hsize\centering\arraybackslash}X|>{\hsize=0.72\hsize\centering\arraybackslash}X|>{\hsize=0.62\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Mô hình} & \textbf{Lớp} & \textbf{Ngưỡng} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} \\
+\hline
+\multirow{3}{=}{Faster R-CNN tinh chỉnh từ SoICT}
+ & person & 0,225 & 0,847 & 0,762 & 0,802 \\
+\cline{2-6}
+ & motorbike & 0,300 & 0,783 & 0,626 & 0,696 \\
+\cline{2-6}
+ & bicycle & 0,125 & 0,754 & 0,274 & 0,402 \\
+\hline
+\multirow{3}{=}{YOLOv8m @960 COCO, NMS 0,5}
+ & person & 0,022 & 0,767 & 0,709 & 0,737 \\
+\cline{2-6}
+ & motorbike & 0,050 & 0,669 & 0,576 & 0,619 \\
+\cline{2-6}
+ & bicycle & 0,275 & 0,628 & 0,484 & 0,547 \\
+\hline
+\end{tabularx}
+\tabnote{Số của nhánh R-CNN, IoU 0,5, 155 ảnh val.}
+\end{table}
+
+Ngưỡng IoU của NMS là đánh đổi điển hình ở cảnh đông (Bảng~\ref{tab:nms_sweep}). Hạ ngưỡng NMS của YOLOv8m từ 0,7 xuống 0,5 làm tỷ lệ phát hiện trùng giảm từ 12,4\% xuống 2,4\%, mAP50 tăng +0,025; nhưng lỗi định vị tăng từ 12,1\% lên 16,4\% và mAP75 giảm $-$0,014, vì một số hộp đúng của xe đi sát bị nuốt. Ở mAP50-95 hai cấu hình ngang nhau. Với bài toán đếm, hộp trùng gây đếm dư trực tiếp, nên ngưỡng thấp hơn có lợi; YOLO26 bỏ hẳn được tham số này (Mục~\ref{section:4.3.3}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Ảnh hưởng của ngưỡng NMS với YOLOv8m @960}
+\label{tab:nms_sweep}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.00\hsize\centering\arraybackslash}X|>{\hsize=1.00\hsize\centering\arraybackslash}X|>{\hsize=1.00\hsize\centering\arraybackslash}X|>{\hsize=1.00\hsize\centering\arraybackslash}X|>{\hsize=1.00\hsize\centering\arraybackslash}X|>{\hsize=1.00\hsize\centering\arraybackslash}X|}
+\hline
+\multirow{2}{*}{\textbf{NMS}} & \multicolumn{2}{c|}{\textbf{mAP50}} & \multirow{2}{*}{\textbf{mAP75}} & \multirow{2}{*}{\textbf{mAP50-95}} & \multirow{2}{*}{\textbf{Dup}} \\
+\cline{2-3}
+ & val & test & & & \\
+\hline
+0,4 & 0,631 & -- & -- & -- & -- \\
+\hline
+0,5 & 0,632 & 0,681 & 0,505 & 0,474 & 2,4\% \\
+\hline
+0,7 & 0,603 & 0,656 & 0,519 & 0,473 & 12,4\% \\
+\hline
+\end{tabularx}
+\tabnote{Số của nhánh R-CNN. Dup: tỷ lệ phát hiện trùng.}
+\end{table}
+
+\subsection{Tổng quát hóa sang bối cảnh mới}
+\label{section:4.3.5}
+
+Hai câu hỏi được kiểm tra theo thứ tự: (1) mô hình chỉ train trên cổng (exp02) gặp bối cảnh mới thì ra sao; (2) thêm dữ liệu từ một bối cảnh khác vào train (exp06) có giúp ở những bối cảnh chưa từng thấy không.
+
+% Nguồn: docs/newscene_zeroshot.md mục 1
+\begin{table}[htbp]
+\centering
+\small
+\caption{exp02 (chỉ train trên D3) chấm trên từng bối cảnh}
+\label{tab:newscene}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.13\hsize\raggedright\arraybackslash}X|>{\hsize=0.93\hsize\raggedright\arraybackslash}X|>{\hsize=0.77\hsize\centering\arraybackslash}X|>{\hsize=0.77\hsize\centering\arraybackslash}X|>{\hsize=0.77\hsize\centering\arraybackslash}X|>{\hsize=1.62\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Video} & \textbf{Khác cảnh train ở} & \textbf{mAP50-95 PM} & \textbf{AP50 motorbike} & \textbf{AP50 bicycle} & \textbf{exp02 $-$ B0} \\
+\hline
+D3 cổng v6 + v9 & (mốc) & 0,590 & 0,850 & 0,594 & +0,228 [+0,212; +0,241] \\
+\hline
+D3 góc cao v12 & góc máy, độ cao & 0,654 & 0,914 & 0,438 & +0,184 [+0,152; +0,200] \\
+\hline
+D7 sáng v11 & bối cảnh, nhiều xe đạp & 0,471 & 0,481 & 0,360 & $-$0,035 [$-$0,063; +0,001] \\
+\hline
+D7 chạng vạng v15 & như trên, thiếu sáng & 0,537 & 0,654 & 0,105 & +0,078 [+0,051; +0,089] \\
+\hline
+D7 tối, đông v16 & như trên, tối và đông & 0,500 & 0,599 & 0,144 & +0,049 [+0,017; +0,061] \\
+\hline
+C8 tầng hầm v13 + v14 & camera ngang, thưa & 0,707 & 0,886 & (4 xe) & $-$0,090 [$-$0,116; $-$0,062] \\
+\hline
+\end{tabularx}
+\tabnote{Cột cuối: hiệu mAP50-95 PM so với B0, khoảng tin cậy 95\% (bootstrap theo khối 30 giây).}
+\end{table}
+
+Bảng~\ref{tab:newscene} cho thấy mô hình không rớt khi chỉ đổi góc máy (v12 còn cao hơn test cổng vì quay ban ngày, đủ sáng), nhưng mất gần hết lợi thế khi đổi bối cảnh. Ở lối giữ xe, mAP50-95 PM rớt 0,05--0,12 và lợi thế so với COCO co từ +0,23 xuống $-$0,04 đến +0,08. Người không bị ảnh hưởng nhiều (AP50 vẫn 0,89--0,92); xe máy rớt mạnh (AP50 từ 0,85 xuống 0,48--0,65); xe đạp gần như mất hẳn (AP50 từ 0,59 xuống 0,11--0,36), kém cả B0. Fine-tune trên 73 xe đạp của cảnh cổng đã làm mô hình quên một phần cách nhận xe đạp mà COCO vốn biết, nhất là xe đạp nhìn ngang. Ánh sáng không phải nguyên nhân chính: v11 sáng nhất nhưng rớt nhiều nhất. Nguyên nhân là góc nhìn và thành phần vật thể. Ở tầng hầm (camera ngang, giống ảnh COCO), mô hình COCO gốc tốt hơn hẳn mô hình fine-tune.
+
+Thí nghiệm thứ hai so exp06 (thêm 220 ảnh lối giữ xe) với exp02 trên hai bối cảnh chưa mô hình nào được train: D3 góc cao (lệch gần) và C8 tầng hầm (lệch xa). Config của exp06 và exp07 được cố định trước khi xem bất kỳ kết quả nào trên hai tập này.
+
+% Nguồn: docs/exp06_07_results.md mục 1, 4, 7
+\begin{table}[htbp]
+\centering
+\small
+\caption{Hiệu mAP50-95 PM khi thêm dữ liệu từ bối cảnh khác}
+\label{tab:exp06_07}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.46\hsize\raggedright\arraybackslash}X|>{\hsize=0.38\hsize\centering\arraybackslash}X|>{\hsize=1.08\hsize\centering\arraybackslash}X|>{\hsize=1.08\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{So sánh} & \textbf{D3 cổng} & \textbf{D3 góc cao} & \textbf{C8 tầng hầm} \\
+\hline
+exp06 $-$ exp02 (thêm 220 ảnh D7) & +0,011 & +0,010 [+0,006; +0,013] & +0,061 [+0,023; +0,083] \\
+\hline
+exp07 $-$ exp02 (thay 220 ảnh D3 bằng D7, giữ 480 ảnh) & $-$0,010 & $-$0,007 & +0,026 \\
+\hline
+exp06 $-$ exp07 (thêm lại 220 ảnh D3) & +0,021 & +0,017 & +0,035 \\
+\hline
+\end{tabularx}
+\tabnote{Trong ngoặc: khoảng tin cậy 95\% (bootstrap theo khối 30 giây).}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{fig4_6_ap_by_scene.jpg}
+\caption{AP theo bối cảnh test của B0, exp02, exp06 và exp07}
+\label{fig:ap_by_scene}
+\end{figure}
+
+Thêm dữ liệu từ bối cảnh khác giúp mô hình tổng quát hóa tốt hơn, nhiều hay ít tùy độ lệch: tầng hầm +0,061, cổng góc cao +0,010, mà không làm giảm ở cảnh cổng (+0,011). Cơ chế chính là giảm báo nhầm trên nền lạ: ở v12, số báo nhầm \textit{person} giảm từ 800 xuống 346 trong khi recall giữ khoảng 0,90; ở tầng hầm, báo nhầm \textit{person} giảm từ 338 xuống 73. Ảnh lối giữ xe có nhiều cây cảnh, cột, chậu, rào chắn không được gán nhãn. Chúng đóng vai mẫu nền khó (hard negative): loss phạt mô hình mỗi khi đoán người hay xe ở những chỗ này. exp07 tách được hai yếu tố. Riêng độ đa dạng đã giúp ở cảnh lệch xa (+0,026 ở tầng hầm), nhưng thay bớt ảnh cổng thì mất khoảng 0,01 ở cảnh cổng. Thiết kế tốt là \textbf{cộng thêm} dữ liệu đa dạng chứ không thay thế dữ liệu của đúng nơi triển khai. Với cảnh khác hẳn như tầng hầm, mô hình COCO gốc vẫn tốt nhất (AP50-95 person 0,809, so với 0,742 của exp06).
+
+Trên toàn bộ 320 ảnh test, exp06 tốt hơn exp02 ở cả ba lớp: AP50 \textit{person} 0,916 so với 0,899, \textit{bicycle} 0,529 so với 0,397, \textit{motorbike} bằng nhau 0,881 (Bảng~\ref{tab:detection_results}). \textbf{exp06 là mô hình được chọn cho hệ thống}, với ngưỡng conf 0,467 chọn theo F1 trên val gate\_v2.
+
+% ============================================================
+\section{Phân tích lỗi}
+\label{section:4.4}
+
+Toàn bộ dự đoán ở ngưỡng conf vận hành được phân loại thành đúng, báo nhầm trên nền (FP nền), nhầm lớp và bỏ sót (FN), rồi nhóm xem trực tiếp các lỗi có conf cao nhất. Bảng~\ref{tab:error_groups} tổng hợp các nhóm lỗi chính và hướng xử lý.
+
+% Nguồn: docs/exp02_05_results.md mục 5b (exp02, test cổng)
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Phân loại lỗi của exp02 trên test cổng (conf 0,257)}
+\label{tab:error_types}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.05\hsize\raggedright\arraybackslash}X|>{\hsize=0.70\hsize\centering\arraybackslash}X|>{\hsize=0.70\hsize\centering\arraybackslash}X|>{\hsize=0.82\hsize\centering\arraybackslash}X|>{\hsize=1.28\hsize\centering\arraybackslash}X|>{\hsize=1.17\hsize\centering\arraybackslash}X|>{\hsize=1.28\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Lớp} & \textbf{Nhãn} & \textbf{Đúng} & \textbf{FP nền} & \textbf{FP nhầm lớp} & \textbf{FN bỏ sót} & \textbf{FN nhầm lớp} \\
+\hline
+person & 5.101 & 4.472 & 1.052 & 48 & 616 & 13 \\
+\hline
+motorbike & 1.718 & 1.383 & 341 & 79 & 283 & 52 \\
+\hline
+bicycle & 59 & 30 & 4 & 5 & 13 & 16 \\
+\hline
+\end{tabularx}
+\end{table}
+
+Lỗi chủ đạo của person và motorbike là bỏ sót và báo nhầm trên nền; nhầm lẫn giữa người và xe máy chỉ khoảng 3\% số xe máy, nên quy ước COCO (người lái có hộp riêng) không gây nhầm lớn. Riêng xe đạp, 16/59 xe bị nhận thành xe máy.
+
+Nhánh R-CNN phân rã mọi phát hiện trên test gate\_v2 thành năm loại: đúng (TP), lỗi định vị (Loc), phát hiện trùng (Dup), nhầm lớp (Cls) và bắt vào nền (BG) (Bảng~\ref{tab:error_breakdown}). R-CNN sinh 274 hộp mỗi ảnh và 69,8\% rơi vào nền: AP \textit{bicycle} của nó (0,094) cao hơn AP \textit{person} (0,081) chỉ vì vài hộp tình cờ trúng 110 xe đạp, không phản ánh năng lực nhận xe đạp. Fast R-CNN có tỷ lệ lỗi định vị cao nhất (28,5\%), khớp với trần độ khít của Selective Search. YOLOv8m ở NMS 0,7 có 12,4\% hộp trùng, giảm còn 2,4\% ở NMS 0,5.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Phân rã phát hiện trên test gate\_v2 (\%)}
+\label{tab:error_breakdown}
+\begin{tabularx}{\textwidth}{|>{\hsize=2.58\hsize\raggedright\arraybackslash}X|>{\hsize=0.70\hsize\centering\arraybackslash}X|>{\hsize=0.70\hsize\centering\arraybackslash}X|>{\hsize=0.70\hsize\centering\arraybackslash}X|>{\hsize=0.70\hsize\centering\arraybackslash}X|>{\hsize=0.70\hsize\centering\arraybackslash}X|>{\hsize=0.93\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Mô hình} & \textbf{TP} & \textbf{Loc} & \textbf{Dup} & \textbf{Cls} & \textbf{BG} & \textbf{Hộp/ảnh} \\
+\hline
+YOLOv8m @960, NMS 0,5 & 74,0 & 16,4 & 2,4 & 1,5 & 5,8 & 121 \\
+\hline
+YOLOv8m @960, NMS 0,7 & 69,7 & 12,1 & 12,4 & 1,2 & 4,6 & 152 \\
+\hline
+Faster R-CNN tinh chỉnh từ SoICT & 77,7 & 13,0 & 0,1 & 2,1 & 7,1 & 82 \\
+\hline
+Faster R-CNN tinh chỉnh từ CrowdHuman & 77,8 & 13,1 & 0,1 & 3,0 & 6,0 & 79 \\
+\hline
+Faster R-CNN từ đầu & 72,4 & 16,0 & 0,1 & 2,5 & 9,0 & 76 \\
+\hline
+Fast R-CNN & 42,6 & 28,5 & 0,2 & 0,8 & 28,0 & 119 \\
+\hline
+R-CNN (AlexNet) & 20,1 & 10,0 & 0,0 & 0,0 & 69,8 & 274 \\
+\hline
+\end{tabularx}
+\tabnote{Số của nhánh R-CNN.}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.7\textwidth]{fig4_5_recall_by_size.jpg}
+\caption{Recall theo chiều cao hộp trên test cổng}
+\label{fig:recall_by_size}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig4_8_fp_static.jpg}
+\caption{Báo nhầm motorbike có conf cao nhất của exp02 ở tầng hầm (đỏ: dự đoán, xanh: nhãn)}
+\label{fig:fp_static}
+\end{figure}
+
+% Nguồn: exp02_05_results.md mục 5c, 4; exp06_07_results.md mục 6; newscene_zeroshot.md mục 5;
+% tab:bicycle_confusion: số của nhánh R-CNN
+\begin{table}[htbp]
+\centering
+\small
+\caption{Các nhóm lỗi chính và hướng xử lý}
+\label{tab:error_groups}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.32\hsize\raggedright\arraybackslash}X|>{\hsize=1.34\hsize\raggedright\arraybackslash}X|>{\hsize=1.34\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Nhóm lỗi} & \textbf{Bằng chứng} & \textbf{Hướng xử lý} \\
+\hline
+Vật nhỏ, ở xa & Recall người dưới 32~px: exp02 0,64, B0 0,13; từ 48~px trở lên: trên 0,93 (Hình~\ref{fig:recall_by_size}) & Đặt vạch đếm ở vùng gần camera, nơi vật đã đủ lớn; thử \texttt{imgsz} 1280 hoặc cắt lát ảnh (SAHI~\cite{akyon2022sahi}) \\
+\hline
+Cảnh rất đông, che khuất & Recall exp02 từ 0,92 ở cảnh dưới 30 vật xuống 0,80 ở cảnh từ 90 vật; B0 xuống 0,40 & Train thêm cảnh cao điểm; ByteTrack dùng hộp conf thấp để giữ track khi bị che (Mục~\ref{section:5.3}) \\
+\hline
+Xe đạp nhận thành xe máy & 16/59 xe (exp02), 33/59 (exp04 từ đầu); Faster R-CNN: 52,7--62,7\%; YOLOv8m COCO: 27,3\% & Thêm ảnh có xe đạp (exp06: AP50 bicycle +0,13 trên 320 ảnh); hoặc gộp thành lớp ``xe hai bánh'' \\
+\hline
+Báo nhầm vật tĩnh lạ & Lá cọ, chậu cây, cột đèn ở tầng hầm; thùng rác, cọc tiêu ở v12 (Hình~\ref{fig:fp_static}) & Thêm ảnh nền đa dạng làm mẫu nền khó (exp06 giảm báo nhầm 2--5 lần); dùng ROI \\
+\hline
+Người ngồi, vùng tối & Mọi mô hình fine-tune sót người 48--64~px ở tầng hầm (recall exp06 0,23, B0 0,76): một người ngồi trên bậc, người trong cửa hầm tối & Thêm dữ liệu có tư thế ngồi, vùng tối; hoặc chọn mô hình theo bối cảnh \\
+\hline
+Sót nhãn & Một số báo nhầm xe máy ở tầng hầm thực ra là xe đỗ chưa được gán & Sửa nhãn rồi chấm lại mọi mô hình bằng cùng lệnh \\
+\hline
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Nhãn được gán cho 110 hộp bicycle trong test gate\_v2 (\%)}
+\label{tab:bicycle_confusion}
+\begin{tabularx}{\textwidth}{|>{\hsize=2.00\hsize\raggedright\arraybackslash}X|>{\hsize=0.58\hsize\centering\arraybackslash}X|>{\hsize=0.83\hsize\centering\arraybackslash}X|>{\hsize=0.67\hsize\centering\arraybackslash}X|>{\hsize=0.92\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Mô hình} & \textbf{person} & \textbf{motorbike} & \textbf{bicycle} & \textbf{Không khớp} \\
+\hline
+Faster R-CNN từ đầu & 3,6 & 52,7 & 12,7 & 30,9 \\
+\hline
+Faster R-CNN tinh chỉnh từ SoICT & 3,6 & 62,7 & 6,4 & 27,3 \\
+\hline
+Faster R-CNN tinh chỉnh từ CrowdHuman & 2,7 & 62,7 & 7,3 & 27,3 \\
+\hline
+YOLOv8m @960 (COCO, không train) & 0,9 & 27,3 & 52,7 & 19,1 \\
+\hline
+\end{tabularx}
+\tabnote{Số của nhánh R-CNN; lấy phát hiện điểm cao nhất có IoU $\geq 0{,}5$ với hộp nhãn.}
+\end{table}
+
+Với Faster R-CNN, giả thuyết ``SoICT gộp xe đạp vào xe máy nên đẩy xe đạp về phía xe máy'' không được số liệu ủng hộ: bản tinh chỉnh từ CrowdHuman, vốn không có phương tiện, cho đúng cùng tỷ lệ 62,7\% (Bảng~\ref{tab:bicycle_confusion}). Giải thích phù hợp hơn là đầu phân loại mới khởi tạo chỉ gặp 688 hộp xe đạp trong 6.000 bước nên bị hai lớp đông áp đảo. Hiện tượng này khớp với kết quả của YOLO: lớp hiếm là lớp mất nhiều nhất khi thiếu trọng số pretrained.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.6\textwidth]{fig4_7_confusion.jpg}
+\caption{Confusion matrix của exp02 trên test cổng (conf 0,30)}
+\label{fig:confusion}
+\end{figure}
+
+% ============================================================
+\section{Kết quả theo vết và đếm}
+\label{section:4.5}
+
+Hệ thống dùng ByteTrack~\cite{zhang2022bytetrack} để gắn ID và bộ đếm qua vạch do nhóm tự viết; cơ chế được trình bày ở Mục~\ref{section:5.3}. Mục này báo hai loại kết quả: đếm theo khung hình, có ground truth là nhãn đã kiểm tra tay; và đếm lượt qua vạch, hiện chưa có ground truth.
+
+\subsection{Đếm theo khung hình}
+
+Thí nghiệm này đo mô hình đếm đúng bao nhiêu vật trong mỗi ảnh test ở ngưỡng conf vận hành. Đây là đại lượng ``mật độ'' mà tab Mật độ của giao diện hiển thị. Sai số tuyệt đối tương đối là $\sum|\hat{y}-y| / \sum y$; độ lệch là tổng có dấu (dương là đếm dư); MAE tính trên mỗi ảnh.
+
+% Nguồn: docs/exp02_05_results.md mục 5a; docs/exp06_07_results.md mục 5
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Sai số đếm theo khung hình trên test cổng gate\_v1}
+\label{tab:count_per_image}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.82\hsize\raggedright\arraybackslash}X|>{\hsize=0.84\hsize\centering\arraybackslash}X|>{\hsize=0.84\hsize\centering\arraybackslash}X|>{\hsize=0.98\hsize\centering\arraybackslash}X|>{\hsize=0.84\hsize\centering\arraybackslash}X|>{\hsize=0.84\hsize\centering\arraybackslash}X|>{\hsize=0.98\hsize\centering\arraybackslash}X|>{\hsize=0.84\hsize\centering\arraybackslash}X|}
+\hline
+\multirow{2}{*}{\textbf{Mô hình}} & \multirow{2}{*}{\textbf{conf}} & \multicolumn{3}{c|}{\textbf{person}} & \multicolumn{3}{c|}{\textbf{motorbike}} \\
+\cline{3-8}
+ & & \textbf{Sai số} & \textbf{Lệch} & \textbf{MAE} & \textbf{Sai số} & \textbf{Lệch} & \textbf{MAE} \\
+\hline
+B0 YOLOv8s & 0,065 & 35,2\% & $-$17,1\% & 15,0 & 34,8\% & $-$5,7\% & 5,0 \\
+\hline
+B0 YOLO26s & 0,070 & 48,6\% & $-$39,9\% & 20,7 & 32,0\% & +20,1\% & 4,6 \\
+\hline
+exp02 YOLOv8s & 0,257 & 10,8\% & +9,2\% & 4,6 & 14,3\% & +5,0\% & 2,0 \\
+\hline
+exp03 YOLO26s & 0,373 & 8,0\% & $-$5,0\% & 3,4 & 13,2\% & $-$3,2\% & 1,9 \\
+\hline
+exp04 YOLOv8s & 0,391 & 9,4\% & $-$7,1\% & 4,0 & 16,4\% & $-$11,4\% & 2,3 \\
+\hline
+exp05 YOLO26s & 0,309 & 8,7\% & $-$5,8\% & 3,7 & 13,5\% & $-$4,3\% & 1,9 \\
+\hline
+\end{tabularx}
+\tabnote{Ngưỡng conf của mỗi mô hình chọn theo F1 trên val.}
+\end{table}
+
+mAP cao nhất không có nghĩa là đếm tốt nhất. exp02 có mAP cao nhất nhưng ngưỡng chọn theo F1 thấp (0,257) nên đếm dư người 9\%; exp03 (YOLO26s, không NMS) đếm sát nhất. Đây là lý do ngưỡng cuối cùng phải chỉnh theo sai số đếm chứ không theo mAP. Trên gate\_v2 với ngưỡng chọn trên val gate\_v2, exp06 thu hẹp độ lệch đếm người ở v12 từ +4,73 người mỗi ảnh (exp02) xuống +0,25, và ở tầng hầm từ +2,59 xuống $-$0,40. Cái giá là đếm thiếu xe máy ở v12 nhiều hơn ($-$2,54 so với $-$0,66 xe mỗi ảnh), một phần do ngưỡng conf cao hơn (0,467 so với 0,383).
+
+\subsection{Đếm lượt qua vạch}
+
+Nhãn rời (khoảng một khung hình mỗi giây) không cho biết số lượt qua vạch, nên chưa tính được sai số đếm lượt so với ground truth. Thay vào đó, nhóm kiểm tra bộ đếm bằng ba cách.
+
+\textbf{(1) Ảnh hưởng của vị trí vạch.} Cùng một tập track của 30 giây đầu v12 (exp06, stride 2) được đếm lại với ba vị trí vạch và vài giá trị nửa bề rộng dải trễ $m$, số frame xác nhận $c$ (Bảng~\ref{tab:line_position}). Vạch đặt ở chỗ hàng xe đứng chờ ngay trong cổng cho số đếm dao động mạnh theo $m$ (xe máy RA từ 18 xuống 8) và tới 10 track ``quay đầu'' giả: hộp bị che từ phía dưới làm cạnh đáy nhảy, và ByteTrack đổi ID giữa các xe đứng sát nhau. Vạch đặt ở chỗ dòng xe đã chạy đều cho số gần như không đổi (xe máy RA 27--28) và chỉ 1 track quay đầu, tức vị trí vạch ảnh hưởng tới số đếm nhiều hơn $m$ và $c$.
+
+% Nguồn: docs/demo_guide.md mục B3
+\begin{table}[htbp]
+\centering
+\small
+\caption{Số đếm trên v12 (30 giây đầu) với ba vị trí vạch}
+\label{tab:line_position}
+\begin{tabularx}{\textwidth}{|>{\hsize=2.08\hsize\raggedright\arraybackslash}X|>{\hsize=0.62\hsize\centering\arraybackslash}X|>{\hsize=0.53\hsize\centering\arraybackslash}X|>{\hsize=0.98\hsize\centering\arraybackslash}X|>{\hsize=0.98\hsize\centering\arraybackslash}X|>{\hsize=0.80\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Vạch} & \textbf{$m$ (px)} & \textbf{$c$} & \textbf{Xe máy VÀO / RA} & \textbf{Người trên xe VÀO / RA} & \textbf{Quay đầu} \\
+\hline
+\multirow{3}{=}{Ngay trong cổng, nơi hàng xe đứng chờ} & 11 & 2 & 10 / 18 & 13 / 36 & 10 \\
+\cline{2-6}
+ & 25 & 2 & 4 / 12 & 9 / 27 & 4 \\
+\cline{2-6}
+ & 40 & 2 & 1 / 8 & 3 / 21 & 0 \\
+\hline
+\multirow{3}{=}{Trong sân, sau gốc cây (dòng xe đi đều)} & 11 & 2 & 1 / 28 & 2 / 32 & 1 \\
+\cline{2-6}
+ & 25 & 4 & 1 / 28 & 2 / 29 & 1 \\
+\cline{2-6}
+ & 40 & 4 & 0 / 27 & 2 / 28 & 1 \\
+\hline
+Giữa sân, chỗ xe vòng bồn cây & 11 & 2 & 19 / 32 & 23 / 33 & 7 \\
+\hline
+\end{tabularx}
+\end{table}
+
+\textbf{(2) Đối chiếu với \texttt{ObjectCounter} của ultralytics}~\cite{ultralytics_counting}, cùng mô hình, cùng ByteTrack, cùng vạch trong sân: số xe máy khớp tuyệt đối (28 RA, 1 VÀO). Số người lệch khoảng 10\% (47/9 so với 41/10), do \texttt{ObjectCounter} dùng tâm hộp thay vì điểm chân và không lọc theo ROI.
+
+\textbf{(3) Độ ổn định của vạch gợi ý trên 16 video.} Mỗi video được track 180 giây đầu; công cụ chọn vạch (Mục~\ref{section:5.4}) thử 25 vị trí và góc quanh lối đi chính rồi chọn vạch có nhiều lượt ``sạch'' nhất. Ở video thưa (v1, v4, v5, v13, v14), số lượt gần như không phụ thuộc tham số: theo gợi ý và theo mặc định chênh 0--5 lượt. Ở video đông có hàng xe chờ ngay cổng (v3, v7, v9, v10, v12), vẫn còn 47--72 track quay đầu và số lượt đổi 91--151 khi $m$ đổi từ 0,6\% lên 1,5\% chiều cao ảnh: không vị trí vạch nào ổn định hẳn. Đây là những đoạn cần đếm tay đầu tiên khi đánh giá sai số đếm lượt. Hình~\ref{fig:v12_tracks} vẽ quỹ đạo điểm chân của mọi track trong 180 giây đầu v12 cùng vạch được chọn.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{fig4_10_v12_tracks.jpg}
+\caption{Quỹ đạo các track và vạch đếm trong 180 giây đầu v12}
+\label{fig:v12_tracks}
+\end{figure}
+
+\textbf{Về lựa chọn tracker.} Hệ thống giữ ByteTrack và chưa so với tracker khác. Có ba lý do: phần lớn sai số đến từ detection (xe nhỏ hoặc bị che bị bỏ sót thì không tracker nào có hộp để theo); hạ stride (tăng số khung hình xử lý mỗi giây) làm hộp giữa hai bước chồng lên nhau nhiều hơn, thường giúp ByteTrack nhiều hơn đổi tracker; và khi chưa có ground truth số lượt, mọi so sánh tracker chỉ dựa được vào tiêu chí thay thế. Kế hoạch so sánh (ByteTrack, BoT-SORT~\cite{aharon2022botsort} có và không có bù chuyển động camera, OC-SORT~\cite{cao2023ocsort}, StrongSORT trên cùng bộ hộp phát hiện, thước đo là sai số đếm lượt) được ghi ở Mục~\ref{section:6.2}.
+
+% ============================================================
+\section{Hiệu năng xử lý}
+\label{section:4.6}
+
+Bảng~\ref{tab:performance_pipeline} đo toàn bộ pipeline của giao diện trên laptop không có GPU rời (exp06, \texttt{imgsz} 960). Chuyển mô hình sang OpenVINO~\cite{openvino_docs} và chạy trên GPU tích hợp Intel giảm thời gian mô hình từ 137~ms xuống 32~ms mỗi khung hình, mAP gần như không đổi (0,5207 so với 0,5202 trên test D3 góc cao). Cả pipeline đạt khoảng 11~fps, theo kịp thời gian thực với video 30~fps ở stride 3.
+
+% Nguồn: docs/demo_guide.md mục A6, PLAN.md mục 6F
+\begin{table}[htbp]
+\centering
+\small
+\caption{Thời gian xử lý mỗi khung hình trên laptop Core Ultra 5}
+\label{tab:performance_pipeline}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.21\hsize\raggedright\arraybackslash}X|>{\hsize=0.86\hsize\centering\arraybackslash}X|>{\hsize=0.93\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Công đoạn} & \textbf{Chỉ CPU} & \textbf{GPU Intel (OpenVINO)} \\
+\hline
+Mô hình + tracker & 175--195 ms & khoảng 53 ms \\
+\hline
+Bù rung & khoảng 10 ms & khoảng 7 ms \\
+\hline
+Vẽ & khoảng 20 ms & khoảng 18 ms \\
+\hline
+\textbf{Tốc độ} & khoảng 4 fps & khoảng 11 fps \\
+\hline
+\end{tabularx}
+\tabnote{Mô hình exp06, \texttt{imgsz} 960.}
+\end{table}
+
+Họ R-CNN được đo trên RTX 3050 Laptop, batch 1, ảnh $1000\times562$, cùng YOLOv8m zero-shot ở 960~px (Bảng~\ref{tab:performance_results}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Tốc độ suy luận trên RTX 3050 Laptop}
+\label{tab:performance_results}
+\begin{tabularx}{\textwidth}{|>{\hsize=1.56\hsize\raggedright\arraybackslash}X|>{\hsize=1.15\hsize\centering\arraybackslash}X|>{\hsize=0.90\hsize\centering\arraybackslash}X|>{\hsize=0.90\hsize\centering\arraybackslash}X|>{\hsize=0.49\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Mô hình} & \textbf{Thời gian train} & \textbf{Vùng đề xuất (s/ảnh, CPU)} & \textbf{Tổng/ảnh (s)} & \textbf{FPS} \\
+\hline
+YOLOv8m @640 & -- (zero-shot) & -- & 0,030 & 33,6 \\
+\hline
+YOLOv8m @960 & -- (zero-shot) & -- & 0,041 & 24,2 \\
+\hline
+Faster R-CNN từ đầu & 25,8 phút & -- & 0,069 & 14,6 \\
+\hline
+Faster R-CNN tinh chỉnh & 26,4 phút & -- & 0,069 & 14,4 \\
+\hline
+Fast R-CNN & 29,9 phút & 3,2 & 3,40 & 0,29 \\
+\hline
+R-CNN (AlexNet) & 17,6 phút & 3,2 & 5,90 & 0,17 \\
+\hline
+\end{tabularx}
+\tabnote{Số của nhánh R-CNN.}
+\end{table}
+
+R-CNN và Fast R-CNN không dùng được cho video: ở 0,17 và 0,29~fps, một phút video 30~fps mất 2,9 và 1,7 giờ, phần lớn do Selective Search (3,2~s/ảnh trên CPU). Thay Selective Search bằng RPN giảm thời gian từ 3,40~s xuống 0,069~s mỗi ảnh (khoảng 49 lần). Trên cùng phần cứng, YOLOv8m vừa nhanh hơn vừa chính xác hơn Faster R-CNN tự cài đặt, nên không có đánh đổi giữa hai phương án.
+
+% ============================================================
+\section{Phân tích lưu lượng tại cổng trường}
+\label{section:4.7}
+
+Mục đích cuối của hệ thống là cho biết cổng trường đông hay thoáng, bao nhiêu người và xe đi qua, vào khung giờ nào. Hình~\ref{fig:traffic} tổng hợp kết quả đếm của hệ thống (exp06 + ByteTrack + vạch gợi ý) trên 180 giây đầu mỗi video: lưu lượng là số lượt qua vạch mỗi phút, mật độ là số hộp trung bình trong ROI mỗi khung hình. Đây là số do máy đếm, chưa đối chiếu với đếm tay lượt.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig4_11_traffic.jpg}
+\caption{Lưu lượng (trên) và mật độ (dưới) của 16 video theo giờ quay}
+\label{fig:traffic}
+\end{figure}
+
+% Nguồn: exports/figures/report/traffic_180s.csv (scripts/report_figures.py traffic)
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Lưu lượng và mật độ tại cổng D3 theo khung giờ}
+\label{tab:traffic}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.65\hsize\centering\arraybackslash}X|>{\hsize=0.65\hsize\centering\arraybackslash}X|>{\hsize=0.86\hsize\centering\arraybackslash}X|>{\hsize=1.18\hsize\centering\arraybackslash}X|>{\hsize=1.18\hsize\centering\arraybackslash}X|>{\hsize=1.29\hsize\centering\arraybackslash}X|>{\hsize=1.18\hsize\centering\arraybackslash}X|}
+\hline
+\textbf{Video} & \textbf{Giờ} & \textbf{Xe/phút} & \textbf{Người/phút} & \textbf{Tỷ lệ lượt RA} & \textbf{Người/khung hình} & \textbf{Xe máy/khung hình} \\
+\hline
+v1 & 07:57 & 34 & 45 & 0\% & 10,0 & 2,3 \\
+\hline
+v5 & 09:43 & 28 & 37 & 28\% & 7,0 & 2,5 \\
+\hline
+v6 & 11:29 & 46 & 112 & 93\% & 26,9 & 6,6 \\
+\hline
+v2 & 12:18 & 99 & 208 & 26\% & 46,3 & 15,3 \\
+\hline
+v3 & 14:08 & 75 & 136 & 57\% & 46,9 & 26,0 \\
+\hline
+v4 & 14:30 & 23 & 29 & 45\% & 8,7 & 3,1 \\
+\hline
+v9 & 17:26 & 87 & 206 & 85\% & 58,5 & 17,7 \\
+\hline
+v10 & 17:32 & 77 & 187 & 85\% & 74,6 & 23,9 \\
+\hline
+v7 & 17:39 & 99 & 191 & 82\% & 47,7 & 22,1 \\
+\hline
+v8 & 17:44 & 55 & 84 & 74\% & 21,0 & 8,2 \\
+\hline
+\end{tabularx}
+\tabnote{Tính trên 180 giây đầu mỗi video; người = người đi bộ + người trên xe.}
+\end{table}
+
+Từ Bảng~\ref{tab:traffic} có thể đọc ra mấy đặc điểm của cổng D3:
+
+\begin{itemize}
+\item \textbf{Chiều đi thay đổi theo giờ}: buổi sáng gần như chỉ có lượt vào (v1 lúc 07:57: 100\% lượt VÀO); giờ ra về trưa và chiều chủ yếu là lượt ra (v6 lúc 11:29: 93\%; v9, v10 lúc 17:26--17:32: 85\%). Đầu giờ chiều (v2 lúc 12:18) lại nghiêng về chiều vào.
+\item \textbf{Cao điểm là 17:26--17:39}: khoảng 77--99 xe và 187--206 người mỗi phút, mật độ 48--75 người trong ROI mỗi khung hình. Sau 17:44 lưu lượng giảm nhanh (55 xe/phút, 21 người/khung hình).
+\item \textbf{Đông nhưng vẫn thông, hay ùn?} Ghép hai đại lượng: v10 có mật độ cao nhất (74,6 người/khung hình) nhưng lưu lượng thấp hơn v9 và v7, tức người dồn lại ở cổng nhiều hơn người đi qua: dấu hiệu ùn. v7 có mật độ thấp hơn mà lưu lượng xe cao nhất (99 xe/phút): đông nhưng còn thông. Lúc 14:08 (v3) có mật độ xe máy cao nhất (26 xe/khung hình) với lưu lượng chỉ 75 xe/phút, cũng là một đợt ùn.
+\item \textbf{Thành phần}: xe máy chiếm gần như toàn bộ lượt phương tiện ở cổng; xe đạp chỉ đáng kể ở lối giữ xe D7 (v11: khoảng 34 lượt xe đạp mỗi phút). Phần lớn người qua cổng là người ngồi trên xe máy, trừ giờ ra về trưa (v6) khi người đi bộ chiếm hơn một nửa.
+\end{itemize}
+
+Các con số trên lấy từ một lần quay ngắn cho mỗi khung giờ, nên chỉ phản ánh xu hướng. Để kết luận chắc chắn về giờ cao điểm cần quay nhiều ngày ở cùng khung giờ.
+
+% ============================================================
+\section{Trả lời các câu hỏi của giảng viên}
+\label{section:4.8}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Trả lời các câu hỏi của giảng viên}
+\label{tab:teacher_questions}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.92\hsize\raggedright\arraybackslash}X|>{\hsize=1.37\hsize\raggedright\arraybackslash}X|>{\hsize=0.71\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Câu hỏi} & \textbf{Trả lời} & \textbf{Số liệu} \\
+\hline
+Có chọn khung hình ``quan trọng'' để đưa vào mô hình không? & Có, ở hai chỗ. Khi gán nhãn: 70\% khung hình train được chọn theo độ đông, val/test rải đều để mAP không bị lệch. Khi suy luận: xử lý một khung hình mỗi \texttt{stride} khung hình, chọn sao cho còn khoảng 10 khung hình/giây; nhỏ hơn nữa thì vật nhảy xa giữa hai bước và tracker dễ đổi ID. & Mục~\ref{section:4.1.4}, Bảng~\ref{tab:performance_pipeline} \\
+\hline
+Vật lúc đầu nhỏ và mờ, vài khung hình sau mới rõ thì xử lý thế nào? & Tracker giữ ID qua các khung hình; lớp của đối tượng được bỏ phiếu theo conf trên cả track (xa bị gọi là xe đạp vài khung hình, đến gần là xe máy thì vẫn tính xe máy); chỉ đếm track đã sống đủ $k$ khung hình; đặt vạch ở vùng vật đã đủ lớn; dùng \texttt{imgsz} 960 thay vì 640. & Hình~\ref{fig:recall_by_size}, Mục~\ref{section:5.3} \\
+\hline
+Thiết kế tập nhãn ra sao khi thực tế lệch phân phối? & Thống kê theo instance từng lớp và báo thêm mAP person + motorbike; chia tập theo video để tránh rò rỉ; tự gán nhãn cảnh cổng vì dữ liệu công khai lệch miền (exp01); thêm dữ liệu từ bối cảnh khác theo kiểu cộng thêm chứ không thay thế (exp06 so với exp07). & Mục~\ref{section:4.1.5}, \ref{section:4.3.1}, Bảng~\ref{tab:exp06_07} \\
+\hline
+Thêm hoặc xóa một lớp nhãn ảnh hưởng thế nào? & Thiếu lớp \textit{person} (exp01) làm người đi bộ bị nhận thành xe máy. Bỏ \textit{car}, \textit{large\_vehicle} vì gần như không có trong ROI: lớp không có mẫu thì không học được và không đo được, còn vật không gán nhãn trở thành mẫu âm. Lớp hiếm \textit{bicycle} (73 mẫu) có AP dao động mạnh, hay bị nhận thành xe máy; thêm mẫu (exp06) tăng AP50 từ 0,397 lên 0,529. & Mục~\ref{section:4.3.1}, \ref{section:4.4} \\
+\hline
+\end{tabularx}
+\end{table}
+
+% ============================================================
+\section{Kết luận chương}
+\label{section:4.9}
+
+Chương này đã đánh giá hệ thống trên 1.175 ảnh tự gán nhãn từ 16 video ở ba bối cảnh. Phương án được chọn cho mô-đun phát hiện là \textbf{exp06: YOLOv8s khởi tạo từ COCO, fine-tune trên gate\_v2 ở 960~px, ngưỡng conf 0,467}. Trên 320 ảnh test, exp06 đạt mAP50 0,775 và mAP50-95 0,560; pipeline đầy đủ chạy khoảng 11~fps trên laptop có GPU tích hợp. Các kết luận chính:
+
+\begin{itemize}
+\item Fine-tune trên dữ liệu đúng nơi triển khai là yếu tố quan trọng nhất (+0,21 mAP50-95), và phần tăng nằm ở cảnh tối, đông. Trọng số pretrained quan trọng hơn lựa chọn kiến trúc khi chỉ có vài trăm ảnh; điều này đúng với cả YOLO, RF-DETR và Faster R-CNN.
+\item YOLOv8s và YOLO26s tương đương về độ chính xác trên dữ liệu này; v8s nhanh hơn trên GPU. RF-DETR Large cho mAP cao nhất nhưng lớn gấp ba và chưa được đo tốc độ.
+\item Thêm dữ liệu từ bối cảnh khác giúp tổng quát hóa, chủ yếu nhờ giảm báo nhầm trên nền lạ.
+\item mAP cao nhất không đồng nghĩa với đếm đúng nhất; vị trí vạch ảnh hưởng tới số đếm lượt nhiều hơn các tham số của bộ đếm.
+\end{itemize}
+
+Hạn chế: mỗi cấu hình chỉ train một lần; chưa có ground truth số lượt qua vạch nên chưa có sai số đếm lượt; tầng hầm chỉ có hai video với ít xe; nhãn khởi đầu do mô hình COCO gán sẵn nên AP50-95 của mô hình COCO có thể được lợi một phần ở những chỗ hộp không phải chỉnh; các nhánh R-CNN và RF-DETR dùng công cụ chấm khác.
+
+\end{document}
