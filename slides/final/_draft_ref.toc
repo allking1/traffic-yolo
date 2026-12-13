@@ -1,0 +1,5 @@
+\beamer@sectionintoc {1}{Bài toán và hệ thống}{3}{0}{1}
+\beamer@sectionintoc {2}{Dữ liệu}{6}{0}{2}
+\beamer@sectionintoc {3}{Thực nghiệm phát hiện đối tượng}{8}{0}{3}
+\beamer@sectionintoc {4}{Theo vết, đếm và hệ thống}{14}{0}{4}
+\beamer@sectionintoc {5}{Kết luận}{19}{0}{5}

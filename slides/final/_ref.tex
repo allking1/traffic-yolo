@@ -1,0 +1,83 @@
+% =====================================================================
+% Slide thuyết trình BTL IT4653 - Nhóm 4 (bản 10 phút, 2 người trình bày)
+% Theme: beamerthemeHUST, 16:9, màu xanh HUST
+% Biên dịch: pdfLaTeX, chạy 2 lần (latexmk -pdf Slide_Nhom4.tex)
+% Kịch bản lời nói và thời lượng từng slide: KICH_BAN.md
+% =====================================================================
+\documentclass[t, aspectratio=169]{beamer}
+\usepackage[utf8]{vietnam}
+\usepackage{amsmath,amssymb}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{adjustbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+% --- Lề (phải đặt TRƯỚC khi nạp theme) ---
+\def\slideContentLeftMargin{0.9cm}
+\def\slideContentRightMargin{0.9cm}
+\def\hustHeaderHeight{1.15cm}
+
+\usepackage[blue, 169]{beamerthemeHUST}
+
+\renewcommand{\titlePageTitleX}{-0.5cm}
+\renewcommand{\titlePageTitleY}{0cm}
+\renewcommand{\hustTitleAlign}{\alignLeft}
+\renewcommand{\hustSubtitleAlign}{\alignLeft}
+\renewcommand{\hustAuthorAlign}{\alignLeft}
+\renewcommand{\hustInstAlign}{\alignLeft}
+
+% Vùng nội dung kết thúc ở ~86% chiều cao trang, phía trên logo chân trang (đã đo bằng khung thử).
+\newcommand{\fitbox}[2][0.70]{\adjustbox{max width=\textwidth, max totalheight=#1\textheight, center}{#2}}
+\newcommand{\fitfig}[3][\textwidth]{\adjustbox{max width=#1, max totalheight=#2\textheight, center}{\includegraphics{#3}}}
+
+% --- Màu ngữ nghĩa (xanh = chính / ưu điểm, cam = hạn chế, xanh lá = kết luận chính) ---
+\colorlet{barmain}{hustprimary}
+\colorlet{barmute}{gray!45}
+\definecolor{conorange}{RGB}{214,110,0}
+\definecolor{hlgreen}{RGB}{0,120,60}
+\newcommand{\con}[1]{\textcolor{conorange}{#1}}
+\newcommand{\HL}[1]{\textcolor{hlgreen}{\textbf{#1}}}
+\newcommand{\takeaway}[1]{{\small\HL{$\Rightarrow$ #1}}}
+\newcommand{\src}[1]{{\footnotesize\textcolor{gray}{#1}}}
+\newcommand{\pending}[1]{\textcolor{red}{\textbf{[#1]}}}
+\newcommand{\backbtn}[1]{\hfill\hyperlink{#1}{\beamerbutton{Quay lại slide chính}}}
+
+\setbeamertemplate{itemize items}[circle]
+\setbeamercolor{itemize item}{fg=hustprimary}
+\setbeamercolor{itemize subitem}{fg=hustprimary}
+\setbeamercolor{block title}{bg=hustprimary!15, fg=hustprimary}
+\setbeamercolor{block body}{bg=hustprimary!5}
+\setbeamerfont{frametitle}{size=\large, series=\bfseries}
+
+\pgfplotsset{
+	every axis/.append style={font=\footnotesize, scaled ticks=false, axis lines*=left, tick style={draw=none},
+		ymajorgrids, grid style={gray!20}},
+	/pgf/number format/use comma, /pgf/number format/1000 sep={.},
+}
+
+% Tên dài: tự đặt cỡ chữ và chỗ ngắt dòng (theme mặc định dùng \Huge, tên 4 dòng sẽ đè logo).
+\title{\texorpdfstring{{\fontsize{18}{22}\selectfont HỆ THỐNG NHẬN DIỆN NGƯỜI\\
+VÀ PHƯƠNG TIỆN DI CHUYỂN QUA CỔNG\\TRƯỜNG ĐẠI HỌC BÁCH KHOA HÀ NỘI}}{Hệ thống nhận diện người và phương tiện di chuyển
+qua cổng trường Đại học Bách khoa Hà Nội}}
+\subtitle{Bài tập lớn IT4653 -- Học sâu và ứng dụng}
+\author{\texorpdfstring{%
+Đặng Nguyễn Đức Huy -- 202416225 \quad Hồ Sỹ Toàn -- 202416368\\
+Lê Quang Phúc -- 202416316 \quad Nguyễn Nhật Minh -- 202416291}{%
+Đặng Nguyễn Đức Huy, Hồ Sỹ Toàn, Lê Quang Phúc, Nguyễn Nhật Minh}}
+\institute{Nhóm 4 -- GVHD: PGS. TS. Nguyễn Thị Kim Anh}
+\date{Hà Nội, 12/2026}
+
+\begin{document}
+\resetPageCount
+\showPageNumber
+\useStyleHustFull
+\useThinBar
+\begin{frame}{X}
+\end{frame}
+\hidePageNumber
+\begin{frame}{X}
+\end{frame}
+\end{document}
