@@ -46,3 +46,7 @@ weights/*
 # Gói model bạn trong nhóm gửi (trọng số đã chép sang weights/)
 rf_detr/
 gui-teammate-frcnn/
+
+# Trong so duoc commit qua Git LFS (.gitattributes), ghi de cac dong *.pt va weights/* o tren
+!weights/*.pt
+!weights/*.pth

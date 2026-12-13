@@ -4,3 +4,5 @@
 *.png binary
 # File .bat phai giu xuong dong CRLF thi cmd.exe moi chay dung tren moi may
 *.bat text eol=crlf
+weights/*.pt filter=lfs diff=lfs merge=lfs -text
+weights/*.pth filter=lfs diff=lfs merge=lfs -text

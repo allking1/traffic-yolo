@@ -58,3 +58,23 @@ def test_classmap_errors_without_known_classes():
     with pytest.raises(ValueError):
         ClassMap(["car", "truck"])
     assert ClassMap(["person"]).missing == ["bicycle", "motorbike"]
+
+
+def test_lfs_pointer_is_not_available(tmp_path):
+    """Clone khi máy chưa có git-lfs: file trọng số chỉ là con trỏ ~130 byte -> coi như chưa có trọng số."""
+    from gatecount.models import ModelSpec, is_lfs_pointer
+    ptr = tmp_path / "exp06.pt"
+    ptr.write_text("version https://git-lfs.github.com/spec/v1\noid sha256:" + "0" * 64 + "\nsize 22547882\n")
+    real = tmp_path / "real.pt"
+    real.write_bytes(b"\x80\x02" + b"0" * 4000)
+    assert is_lfs_pointer(ptr) and not is_lfs_pointer(real) and not is_lfs_pointer(tmp_path / "missing.pt")
+    assert not ModelSpec(key="p", name="p", weights=str(ptr)).available
+    assert ModelSpec(key="r", name="r", weights=str(real)).available
+
+
+def test_committed_weights_are_lfs_tracked():
+    """Trọng số trong weights/ đi qua Git LFS (.gitattributes), không vào git thường (giới hạn 100 MB của GitHub)."""
+    from gatecount.paths import REPO
+    attrs = (REPO / ".gitattributes").read_text(encoding="utf-8")
+    for pat in ("weights/*.pt", "weights/*.pth"):
+        assert f"{pat} filter=lfs diff=lfs merge=lfs -text" in attrs

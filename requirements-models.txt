@@ -1,0 +1,6 @@
+# TÙY CHỌN: chỉ cần để chạy model rfdetr-large (RF-DETR) trong giao diện. Model YOLO và Faster R-CNN không cần.
+#   pip install -r requirements-models.txt
+# Máy NVIDIA: cài PyTorch bản CUDA TRƯỚC (docs/team_setup.md mục 4), sau đó mới cài file này, rồi kiểm tra lại
+#   python -c "import torch; print(torch.cuda.is_available())"
+# vẫn in True (nếu pip lỡ thay torch bằng bản CPU thì cài lại bản CUDA).
+rfdetr==1.13.2

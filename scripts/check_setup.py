@@ -61,14 +61,21 @@ def check() -> list[tuple[str, str, str]]:
     except Exception as e:  # noqa: BLE001
         out.append((BAD, "Thiết bị", f"lỗi: {e}"))
 
-    from gatecount.models import load_registry
+    from gatecount.models import is_lfs_pointer, load_registry
     reg = load_registry()
     for m in reg.models:
         if m.weights.startswith("weights/"):
             okw = m.available
             st = OK if okw else (BAD if m.default else WARN)
-            out.append((st, f"Trọng số {m.key} ({m.weights})",
-                        "" if okw else "tải từ Drive DL-traffic/exports/weights/ vào thư mục weights/ (weights/README.md)"))
+            if okw:
+                hint = ""
+            elif is_lfs_pointer(m.path):
+                hint = "file mới là con trỏ Git LFS: chạy  git lfs install  rồi  git lfs pull  (docs/team_setup.md mục 2)"
+            else:
+                hint = "thiếu file: chạy  git lfs pull  trong thư mục repo (weights/README.md)"
+            out.append((st, f"Trọng số {m.key} ({m.weights})", hint))
+            if okw and m.framework == "rfdetr" and not has("rfdetr"):
+                out.append((WARN, f"Gói rfdetr cho {m.key}", "chưa cài: pip install -r requirements-models.txt"))
 
     vids = [p for p in (REPO / "video").glob("*") if p.suffix.lower() in VIDEO_EXT] if (REPO / "video").is_dir() else []
     out.append((OK if vids else WARN, f"Video trong video/: {len(vids)} file",

@@ -10,7 +10,7 @@ Phát hiện, theo vết và đếm người và phương tiện qua cổng trư
 
 Giao diện local có hai chức năng: **mật độ** (số người, xe máy, xe đạp trong từng frame) và **lưu lượng** (đếm lượt VÀO / RA qua một vạch tự vẽ).
 
-- Cài trên máy mới: [docs/team_setup.md](docs/team_setup.md). Gồm clone, conda, PyTorch theo loại máy, tải `weights/` và video từ Drive.
+- Cài trên máy mới: [docs/team_setup.md](docs/team_setup.md). Gồm clone (kèm trọng số `weights/` qua Git LFS), conda, PyTorch theo loại máy, tải video từ Drive.
 - Mở: bấm đúp `run_demo.bat` (Windows), hoặc `python -X utf8 app/demo.py` rồi vào http://127.0.0.1:7860.
 - Cách dùng, ý nghĩa từng ô, cơ chế đếm: [docs/demo_guide.md](docs/demo_guide.md) (cũng có trong tab "❓ Hướng dẫn").
 - ByteTrack, k/c/m, cách tính VÀO/RA/quay đầu kèm ví dụ, so sánh tracker (dùng cho báo cáo): [docs/tracking_counting.md](docs/tracking_counting.md).
@@ -27,7 +27,7 @@ Local (viết code, kiểm tra dữ liệu)  --git push-->  GitHub  --git pull--
                            datasets/  videos/  runs/  exports/
 ```
 
-- **Không commit** dataset, video, `runs/` hay `*.pt`. Các file này nằm trên máy hoặc trên Drive.
+- **Không commit** dataset, video hay `runs/`. Các file này nằm trên máy hoặc trên Drive. Riêng trọng số của nhóm trong `weights/` được commit qua Git LFS (`weights/README.md`).
 - Train và chạy video dài **chỉ làm trên Colab**. Máy local chỉ dùng cho việc nhẹ.
 
 ## Môi trường local

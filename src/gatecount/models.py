@@ -22,6 +22,19 @@ DEFAULT_REGISTRY = REPO / "configs" / "models.yaml"
 ALIASES = {"person": "person", "pedestrian": "person", "people": "person",
            "bicycle": "bicycle", "motorbike": "motorbike", "motorcycle": "motorbike", "motor": "motorbike"}
 REQUIRED = ("key", "name", "weights", "arch", "init", "imgsz", "conf", "train_data", "note")
+LFS_HEADER = b"version https://git-lfs"
+
+
+def is_lfs_pointer(path: str | Path) -> bool:
+    """File chỉ là con trỏ Git LFS (~130 byte) chứ chưa phải trọng số thật: clone khi máy chưa có git-lfs."""
+    p = Path(path)
+    try:
+        if p.stat().st_size > 1024:
+            return False
+        with p.open("rb") as f:
+            return f.read(len(LFS_HEADER)) == LFS_HEADER
+    except OSError:
+        return False
 
 
 @dataclass
@@ -62,7 +75,7 @@ class ModelSpec:
     @property
     def available(self) -> bool:
         p = self.path
-        return isinstance(p, str) or Path(p).is_file()
+        return isinstance(p, str) or (Path(p).is_file() and not is_lfs_pointer(p))
 
     @classmethod
     def custom(cls, weights: str | Path) -> "ModelSpec":

@@ -2,8 +2,10 @@
 
 Trọng số của nhóm cho giao diện demo và `scripts/count_video.py`. Đường dẫn được khai báo trong [`configs/models.yaml`](../configs/models.yaml).
 
-**Các file `.pt` không được commit** (repo public, file nặng). Tải từ Google Drive của nhóm:
-**`DL-traffic/exports/weights/`**, rồi đặt vào thư mục này để có:
+**Các trọng số nằm trong repo qua Git LFS** (khai báo ở `.gitattributes`): `git clone` trên máy đã có `git-lfs`
+sẽ tự tải về, tổng khoảng 0,8 GB. Git for Windows đã có sẵn `git-lfs`. Nếu clone xong mà mỗi file chỉ khoảng 130 byte
+(con trỏ LFS), chạy `git lfs install` rồi `git lfs pull`. Bản dự phòng nằm trên Drive của nhóm:
+`DL-traffic/exports/weights/`.
 
 ```
 weights/
@@ -14,13 +16,15 @@ weights/
   exp04.pt   <- YOLOv8s, chỉ D3, train từ đầu (scratch)
   exp05.pt   <- YOLO26s, chỉ D3, train từ đầu (scratch)
   frcnn_vgg16_ft_soict.pt <- Faster R-CNN VGG16 tự cài đặt (nhóm 4), đối chứng hai giai đoạn, 0,51 GB
-  rfdetr_large_ds_v2.pth  <- RF-DETR Large 704 (cần pip install rfdetr), 0,13 GB
+  rfdetr_large_ds_v2.pth  <- RF-DETR Large 704 (cần pip install -r requirements-models.txt), 0,13 GB
 ```
 
 - Chỉ cần **`exp06.pt`** là chạy được giao diện. Các file khác dùng để so sánh.
+- Chỉ muốn tải một phần: `GIT_LFS_SKIP_SMUDGE=1 git clone ...` rồi `git lfs pull --include "weights/exp06.pt"`.
 - Model COCO gốc (`yolov8s.pt`, `yolo26s.pt`, mục "B0" trong giao diện) do ultralytics **tự tải** ở lần chạy đầu.
-- Kiểm tra máy đã đủ chưa: `python scripts/check_setup.py`.
-- Model khác YOLO (Faster R-CNN `.pth`, RF-DETR, ...): cũng đặt ở đây, khai báo theo [`docs/add_model.md`](../docs/add_model.md). Mọi file trong `weights/` trừ README đều không commit.
+- Kiểm tra máy đã đủ chưa: `python scripts/check_setup.py`. Đối chiếu file tải về với cột md5 dưới đây nếu nghi bị hỏng.
+- Model khác YOLO (Faster R-CNN `.pth`, RF-DETR, ...): cũng đặt ở đây, khai báo theo [`docs/add_model.md`](../docs/add_model.md). File `*.pt` / `*.pth` trong `weights/` tự đi qua Git LFS khi `git add`; file định dạng khác không được commit (`.gitignore`).
+- Quota LFS miễn phí của GitHub là 10 GiB băng thông mỗi tháng cho cả repo; mỗi lần clone đủ tốn khoảng 0,8 GB, nên đừng clone lại nhiều lần khi không cần.
 
 Nguồn gốc (run trên Kaggle, chọn epoch tốt nhất trên val; số liệu trong `EXPERIMENTS.md`):
 
