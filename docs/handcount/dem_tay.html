@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Đếm tay lượt qua vạch</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --hust:#0b3d91; --in:#0b7a3e; --out:#b8540b; --bg:#f6f7f9; --line:#d9dde3; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", Arial, sans-serif; background:var(--bg); color:#1b1f24; font-size:14px; }
+  header { background:var(--hust); color:#fff; padding:10px 16px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0 12px 0 0; font-weight:600; }
+  header label { display:flex; gap:6px; align-items:center; }
+  header select, header input[type=text] { font-size:14px; padding:4px 6px; border-radius:4px; border:0; }
+  main { display:grid; grid-template-columns: minmax(0, 1fr) 380px; gap:14px; padding:14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:6px; padding:10px; }
+  video { width:100%; background:#000; border-radius:4px; display:block; }
+  .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+  .bar button, .bar select { font-size:13px; padding:5px 9px; }
+  .clock { font: 600 20px Consolas, monospace; min-width:150px; }
+  .grid { display:grid; grid-template-columns: 110px 1fr 1fr; gap:6px; align-items:stretch; }
+  .grid .h { font-weight:600; text-align:center; padding:4px 0; }
+  .grid .cls { font-weight:600; display:flex; align-items:center; }
+  .grid button { font-size:15px; padding:12px 6px; border-radius:6px; border:2px solid; cursor:pointer; background:#fff; }
+  .grid button.in { border-color:var(--in); color:var(--in); }
+  .grid button.out { border-color:var(--out); color:var(--out); }
+  .grid button:active, .grid button.flash { background:#fff3b0; }
+  kbd { font: 600 11px Consolas, monospace; border:1px solid #aaa; border-bottom-width:2px; border-radius:3px; padding:0 4px; background:#fafafa; color:#333; }
+  .row { display:flex; gap:8px; align-items:center; margin:8px 0; flex-wrap:wrap; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { border-bottom:1px solid var(--line); padding:3px 6px; text-align:left; }
+  th { background:#eef1f5; position:sticky; top:0; }
+  .log { max-height:340px; overflow:auto; border:1px solid var(--line); border-radius:4px; }
+  .sum td, .sum th { text-align:center; }
+  .muted { color:#666; font-size:12px; }
+  .warn { color:#a00; font-weight:600; }
+  .pill { display:inline-block; padding:1px 6px; border-radius:9px; font-size:12px; }
+  .pill.in { background:#e3f4ea; color:var(--in); } .pill.out { background:#fbeadd; color:var(--out); }
+  button.primary { background:var(--hust); color:#fff; border:0; border-radius:4px; padding:7px 12px; font-size:14px; cursor:pointer; }
+  details summary { cursor:pointer; font-weight:600; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Đếm tay lượt qua vạch</h1>
+  <label>Clip
+    <select id="clip">
+      <option value="v12">v12 — 30 giây đầu (đông)</option>
+      <option value="v1">v1 — 60 giây đầu (thưa)</option>
+    </select>
+  </label>
+  <label>Người đếm <input type="text" id="who" placeholder="vd: Toan" size="10"></label>
+  <label><input type="file" id="pick" accept="video/*" style="font-size:12px;color:#fff"></label>
+</header>
+
+<main>
+  <section class="card">
+    <video id="vid" preload="auto" muted></video>
+    <div class="bar">
+      <span class="clock" id="clock">t = 0.0 s</span>
+      <button id="play">▶ Phát / dừng <kbd>Space</kbd></button>
+      <button id="back">⟲ −2 s <kbd>←</kbd></button>
+      <button id="fwd">+2 s ⟳ <kbd>→</kbd></button>
+      <label>Tốc độ
+        <select id="rate">
+          <option value="0.25">0,25×</option>
+          <option value="0.5">0,5×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.5">1,5×</option>
+        </select>
+      </label>
+      <span class="muted">Clip đã phát chậm sẵn 0,5×; đồng hồ <b>t</b> là giây của video gốc.</span>
+    </div>
+    <p class="muted" id="msg"></p>
+  </section>
+
+  <section class="card">
+    <div class="grid">
+      <div></div><div class="h" style="color:var(--in)">VÀO</div><div class="h" style="color:var(--out)">RA</div>
+      <div class="cls">Xe máy</div>
+      <button class="in" data-lop="xe_may" data-chieu="VAO">VÀO <kbd>Q</kbd></button>
+      <button class="out" data-lop="xe_may" data-chieu="RA">RA <kbd>W</kbd></button>
+      <div class="cls">Người đi bộ</div>
+      <button class="in" data-lop="nguoi_di_bo" data-chieu="VAO">VÀO <kbd>A</kbd></button>
+      <button class="out" data-lop="nguoi_di_bo" data-chieu="RA">RA <kbd>S</kbd></button>
+      <div class="cls">Xe đạp</div>
+      <button class="in" data-lop="xe_dap" data-chieu="VAO">VÀO <kbd>Z</kbd></button>
+      <button class="out" data-lop="xe_dap" data-chieu="RA">RA <kbd>X</kbd></button>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="unsure"> Lượt tiếp theo: <b>không chắc</b> <kbd>U</kbd></label>
+      <button id="undo">Xóa lượt vừa ghi <kbd>Backspace</kbd></button>
+    </div>
+
+    <table class="sum">
+      <thead><tr><th></th><th>VÀO</th><th>RA</th><th>Tổng</th></tr></thead>
+      <tbody id="sum"></tbody>
+    </table>
+
+    <div class="row">
+      <button class="primary" id="export">Lưu file CSV</button>
+      <button id="clear">Xóa hết, đếm lại</button>
+    </div>
+    <p class="muted">Kết quả tự lưu trong trình duyệt (theo clip + tên người đếm), lỡ tải lại trang cũng không mất.
+      Đếm xong bấm <b>Lưu file CSV</b> và gửi file cho Bảo.</p>
+
+    <div class="log">
+      <table>
+        <thead><tr><th>#</th><th>t (s)</th><th>Lớp</th><th>Chiều</th><th>Ghi chú</th><th></th></tr></thead>
+        <tbody id="log"></tbody>
+      </table>
+    </div>
+
+    <details style="margin-top:10px">
+      <summary>Quy tắc đếm (tóm tắt)</summary>
+      <ol class="muted" style="font-size:13px;padding-left:18px">
+        <li>Bấm khi <b>điểm chạm đất</b> (bàn chân; với xe là phần đất giữa hai bánh) đi <b>hết</b> sang phía bên kia vạch vàng.</li>
+        <li>Chỉ tính khi đi qua <b>giữa hai đầu mút</b> vạch.</li>
+        <li>Xe máy, xe đạp: mỗi <b>xe</b> một lượt; không đếm riêng người lái, người ngồi sau.</li>
+        <li>Người dắt xe máy: bấm Xe máy, không đếm người dắt.</li>
+        <li>Đi qua rồi quay lại: ghi <b>2 lượt</b> (VÀO và RA).</li>
+        <li>Chạm vạch rồi lùi lại, chưa sang hẳn: <b>không</b> tính.</li>
+        <li>Phân vân: vẫn ghi, đánh dấu <b>không chắc</b>.</li>
+      </ol>
+      <p class="muted">Mẹo: xem nhiều lượt, mỗi lượt chỉ đếm một lớp (lượt 1 xe máy, lượt 2 đi bộ, lượt 3 xe đạp); dùng tốc độ 0,5× hoặc 0,25× khi cảnh đông.</p>
+    </details>
+  </section>
+</main>
+
+<script>
+// Mỗi clip: file video (cùng thư mục với trang này), tốc độ đã làm chậm, giây bắt đầu trong video gốc.
+const CLIPS = {
+  v12: { file: "handcount_v12_0-30s_x0.5.mp4", slow: 0.5, start: 0 },
+  v1:  { file: "handcount_v1_0-60s_x0.5.mp4",  slow: 0.5, start: 0 },
+};
+const LOP_VI = { xe_may: "Xe máy", nguoi_di_bo: "Người đi bộ", xe_dap: "Xe đạp" };
+const FIELDS = ["video", "t_giay", "lop", "chieu", "nguoi_dem", "ghi_chu"];
+const KEYS = { q: ["xe_may","VAO"], w: ["xe_may","RA"], a: ["nguoi_di_bo","VAO"], s: ["nguoi_di_bo","RA"],
+               z: ["xe_dap","VAO"], x: ["xe_dap","RA"] };
+
+const $ = id => document.getElementById(id);
+const vid = $("vid");
+let rows = [];
+
+const clip = () => $("clip").value;
+const who = () => $("who").value.trim();
+const storeKey = () => `handcount:${clip()}:${who() || "_"}`;
+const tVideo = () => +(vid.currentTime * CLIPS[clip()].slow + CLIPS[clip()].start).toFixed(1);
+
+function msg(s, bad) { $("msg").innerHTML = bad ? `<span class="warn">${s}</span>` : s; }
+
+function loadClip() {
+  vid.src = CLIPS[clip()].file;
+  vid.playbackRate = +$("rate").value;
+  msg(`Đang mở <code>${CLIPS[clip()].file}</code> (để file video cùng thư mục với trang này, hoặc chọn file ở góc trên).`);
+  restore();
+}
+vid.addEventListener("loadedmetadata", () => { vid.playbackRate = +$("rate").value; msg(`Đã mở clip ${clip()}: dài ${(vid.duration * CLIPS[clip()].slow).toFixed(0)} giây video gốc.`); });
+vid.addEventListener("error", () => msg("Không mở được video. Bấm “Chọn tệp” ở góc trên và chọn đúng file .mp4 của clip này.", true));
+$("pick").addEventListener("change", e => { const f = e.target.files[0]; if (f) { vid.src = URL.createObjectURL(f); } });
+
+function save() { localStorage.setItem(storeKey(), JSON.stringify(rows)); }
+function restore() {
+  try { rows = JSON.parse(localStorage.getItem(storeKey()) || "[]"); } catch { rows = []; }
+  render();
+}
+
+function add(lop, chieu) {
+  if (!who()) { msg("Nhập tên người đếm trước khi bấm.", true); $("who").focus(); return; }
+  if (!vid.src) { msg("Chưa mở video.", true); return; }
+  const unsure = $("unsure").checked;
+  rows.push({ video: clip(), t_giay: tVideo(), lop, chieu, nguoi_dem: who(), ghi_chu: unsure ? "khong chac" : "" });
+  $("unsure").checked = false;
+  msg(`Đã ghi lượt ${rows.length}: ${LOP_VI[lop]} ${chieu === "VAO" ? "VÀO" : "RA"} lúc t = ${rows[rows.length - 1].t_giay.toFixed(1)} s.`);
+  save(); render();
+  const b = document.querySelector(`button[data-lop="${lop}"][data-chieu="${chieu}"]`);
+  b.classList.add("flash"); setTimeout(() => b.classList.remove("flash"), 180);
+}
+
+function render() {
+  const tb = $("log"); tb.innerHTML = "";
+  rows.map((r, i) => [r, i]).reverse().forEach(([r, i]) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${i + 1}</td><td>${r.t_giay.toFixed(1)}</td><td>${LOP_VI[r.lop]}</td>
+      <td><span class="pill ${r.chieu === "VAO" ? "in" : "out"}">${r.chieu === "VAO" ? "VÀO" : "RA"}</span></td>
+      <td>${r.ghi_chu}</td><td><button data-del="${i}" title="Xóa dòng này">✕</button></td>`;
+    tb.appendChild(tr);
+  });
+  const sb = $("sum"); sb.innerHTML = "";
+  for (const lop of Object.keys(LOP_VI)) {
+    const vin = rows.filter(r => r.lop === lop && r.chieu === "VAO").length;
+    const vout = rows.filter(r => r.lop === lop && r.chieu === "RA").length;
+    sb.innerHTML += `<tr><th style="text-align:left">${LOP_VI[lop]}</th><td>${vin}</td><td>${vout}</td><td>${vin + vout}</td></tr>`;
+  }
+}
+
+$("log").addEventListener("click", e => {
+  const i = e.target.dataset.del; if (i === undefined) return;
+  rows.splice(+i, 1); save(); render();
+});
+document.querySelectorAll(".grid button").forEach(b => b.addEventListener("click", () => add(b.dataset.lop, b.dataset.chieu)));
+$("undo").addEventListener("click", () => { rows.pop(); save(); render(); });
+$("clear").addEventListener("click", () => { if (confirm("Xóa toàn bộ lượt đã ghi của clip này?")) { rows = []; save(); render(); } });
+$("play").addEventListener("click", () => vid.paused ? vid.play() : vid.pause());
+$("back").addEventListener("click", () => vid.currentTime = Math.max(0, vid.currentTime - 2 / CLIPS[clip()].slow));
+$("fwd").addEventListener("click", () => vid.currentTime = vid.currentTime + 2 / CLIPS[clip()].slow);
+$("rate").addEventListener("change", () => vid.playbackRate = +$("rate").value);
+$("clip").addEventListener("change", loadClip);
+$("who").addEventListener("change", restore);
+
+function csvCell(v) { v = String(v); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }
+$("export").addEventListener("click", () => {
+  if (!who()) { msg("Nhập tên người đếm trước khi lưu.", true); return; }
+  if (!rows.length) { msg("Chưa có lượt nào để lưu.", true); return; }
+  const sorted = [...rows].sort((a, b) => a.t_giay - b.t_giay);
+  const text = "﻿" + [FIELDS.join(","), ...sorted.map(r => FIELDS.map(f => csvCell(r[f])).join(","))].join("\r\n") + "\r\n";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  a.download = `handcount_${clip()}_${who().replace(/[^\w-]+/g, "_")}.csv`;
+  a.click();
+  msg(`Đã lưu <b>${a.download}</b> (${rows.length} lượt) vào thư mục Tải về. Gửi file này cho Bảo.`);
+});
+
+// Phím tắt: không bắt phím khi đang gõ tên.
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" && e.target.type === "text") return;
+  const k = e.key.toLowerCase();
+  if (KEYS[k]) { e.preventDefault(); add(...KEYS[k]); }
+  else if (k === " ") { e.preventDefault(); vid.paused ? vid.play() : vid.pause(); }
+  else if (k === "arrowleft") { e.preventDefault(); $("back").click(); }
+  else if (k === "arrowright") { e.preventDefault(); $("fwd").click(); }
+  else if (k === "backspace") { e.preventDefault(); $("undo").click(); }
+  else if (k === "u") { e.preventDefault(); $("unsure").checked = !$("unsure").checked; }
+});
+setInterval(() => { $("clock").textContent = `t = ${tVideo().toFixed(1)} s`; }, 100);
+
+loadClip();
+</script>
+</body>
+</html>

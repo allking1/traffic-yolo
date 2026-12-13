@@ -1,0 +1,30 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "demo",
+      "runtimeExecutable": "C:/Users/TOAN/miniconda3/envs/traffic-yolo/python.exe",
+      "runtimeArgs": [
+        "-X",
+        "utf8",
+        "app/demo.py"
+      ],
+      "port": 7860,
+      "url": "http://127.0.0.1:7860"
+    },
+    {
+      "name": "handcount",
+      "runtimeExecutable": "C:/Users/TOAN/miniconda3/envs/traffic-yolo/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "exports/handcount"
+      ],
+      "port": 8765
+    }
+  ]
+}

@@ -1,0 +1,779 @@
+% =====================================================================
+% Slide bao ve BTL IT4653 - Nhom 4
+% Theme: beamerthemeHUST (FRC - FaMI Rebel Club), 16:9, mau xanh HUST
+% Bien dich: pdfLaTeX (chay 2 lan de muc luc dung)
+% Thoi luong thiet ke: 15 phut / 18 slide noi dung (~45 giay moi slide)
+% =====================================================================
+\documentclass[t, aspectratio=169]{beamer}
+\usepackage[utf8]{vietnam}
+\usepackage{amsmath,amssymb}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{adjustbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
+
+% --- Le (phai dat TRUOC khi nap theme) ---
+\def\slideContentLeftMargin{0.9cm}
+\def\slideContentRightMargin{0.9cm}
+\def\hustHeaderHeight{1.15cm}
+
+\usepackage[blue, 169]{beamerthemeHUST}
+
+\renewcommand{\titlePageTitleX}{-0.5cm}
+\renewcommand{\titlePageTitleY}{0cm}
+\renewcommand{\hustTitleAlign}{\alignLeft}
+\renewcommand{\hustSubtitleAlign}{\alignLeft}
+\renewcommand{\hustAuthorAlign}{\alignLeft}
+\renewcommand{\hustInstAlign}{\alignLeft}
+
+% Nen trang cua theme co vach chan trang o ~86% chieu cao:
+% giu noi dung moi slide ngan, bang dung \adjustbox de khong tran xuong do.
+\newcommand{\fitbox}[1]{\adjustbox{max width=\textwidth, max totalheight=0.66\textheight, center}{#1}}
+\newcommand{\fitfig}[2][\textwidth]{\adjustbox{max width=#1, max totalheight=0.64\textheight, center}{\includegraphics{#2}}}
+
+\setbeamertemplate{itemize items}[circle]
+\setbeamercolor{itemize item}{fg=hustprimary}
+\setbeamercolor{itemize subitem}{fg=hustprimary}
+\setbeamercolor{block title}{bg=hustprimary!15, fg=hustprimary}
+\setbeamercolor{block body}{bg=hustprimary!5}
+\setbeamerfont{frametitle}{size=\large, series=\bfseries}
+
+\title{HỆ THỐNG NHẬN DIỆN NGƯỜI VÀ PHƯƠNG TIỆN DI CHUYỂN}
+\subtitle{Bài tập lớn IT4653 -- Học sâu và ứng dụng}
+\author{\texorpdfstring{%
+Đặng Nguyễn Đức Huy -- 202416225 \quad Hồ Sỹ Toàn -- 202416368\\
+Lê Quang Phúc -- 202416316 \quad Nguyễn Nhật Minh -- 202416291}{%
+Đặng Nguyễn Đức Huy, Hồ Sỹ Toàn, Lê Quang Phúc, Nguyễn Nhật Minh}}
+\institute{Nhóm 4 -- GVHD: PGS. TS. Nguyễn Thị Kim Anh}
+\date{Hà Nội, 12/2026}
+
+\begin{document}
+
+\husttitlepage
+
+\begin{frame}{Nội dung trình bày}
+	\tableofcontents[hideallsubsections]
+\end{frame}
+
+\resetPageCount
+\showPageNumber
+
+\useStyleHustFull
+\useThinBar
+
+% =====================================================================
+\section{Bài toán và hệ thống}
+% =====================================================================
+
+% ---------------------------------------------------------- SLIDE 1
+\begin{frame}{1. Bài toán: đếm người và xe qua cổng trường}
+	\begin{columns}[T]
+		\begin{column}{0.52\textwidth}
+			\textbf{Đầu vào} video quay cố định trên cao $\to$ \textbf{đầu ra} số lượt
+			qua cổng theo từng loại và từng chiều, theo thời gian.
+			\vspace{0.3em}
+			\begin{itemize}\setlength\itemsep{0.25em}
+				\item Ba lớp: \textbf{người, xe máy, xe đạp}.
+				\item Hai chiều \textbf{VÀO} / \textbf{RA}; tách \emph{người đi bộ} khỏi \emph{người trên xe}.
+				\item Đếm tay vài phút thì được; đếm cả ngày thì tốn người và sai nhiều.
+			\end{itemize}
+			\vspace{0.4em}
+			\begin{block}{Ba tầng, lỗi truyền từ dưới lên}
+				\footnotesize Phát hiện $\to$ Theo vết (ID) $\to$ Đếm qua vạch.
+				Cả ba tầng đều được đánh giá riêng.
+			\end{block}
+		\end{column}
+		\begin{column}{0.46\textwidth}
+			\fitfig[\textwidth]{figures/fig4_1_scenes.jpg}
+			\begin{center}\scriptsize Bốn góc quay trong dữ liệu (đã tô đen ngoài ROI)\end{center}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 2
+\begin{frame}{2. Vì sao cảnh cổng trường khó}
+	\begin{columns}[T]
+		\begin{column}{0.56\textwidth}
+			\begin{itemize}\setlength\itemsep{0.35em}
+				\item \textbf{Mật độ rất cao}: v9, v10 có trung bình 58--75 người trong ROI mỗi khung hình.
+				\item \textbf{Che khuất nặng}: xe máy đi sát nhau thành cụm.
+				\item \textbf{Vật nhỏ}: ở 640\,px, 40\% hộp người cao dưới 32\,px
+					$\Rightarrow$ chọn \textbf{imgsz 960} (còn 10\%).
+				\item \textbf{Camera trôi}: v3 dịch dọc tới 155--180\,px, v4 tới 130--185\,px.
+					Giả định ``camera cố định'' \alert{không đúng} với dữ liệu thật.
+			\end{itemize}
+			\vspace{0.3em}
+			{\footnotesize $\Rightarrow$ Khoảng cách miền nằm ở \emph{mật độ, che khuất, ánh sáng, góc nhìn},
+			không nằm ở bản thân các lớp.}
+		\end{column}
+		\begin{column}{0.42\textwidth}
+			\fitfig[\textwidth]{figures/fig4_2_camera_drift.jpg}
+			\begin{center}\scriptsize Camera trôi làm ROI cố định lệch khỏi cổng\end{center}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 3
+\begin{frame}{3. Kiến trúc hệ thống}
+	\begin{center}
+	\begin{tikzpicture}[
+		box/.style={draw, rounded corners=2pt, align=center, font=\scriptsize,
+			minimum height=1.0cm, inner sep=3pt},
+		arr/.style={-{Stealth[length=1.8mm]}, thick}]
+		\node[box, fill=hustprimary!12, minimum width=12.6cm] (ui)
+			{\textbf{Giao diện Gradio} -- chọn mô hình, vẽ vạch và ROI, tab Mật độ / Lưu lượng, tạm dừng -- chạy tiếp};
+		\node[box, below=0.5cm of ui.south west, anchor=north west, minimum width=2.1cm] (vid)
+			{Đọc video\\lấy mẫu theo\\\texttt{stride}};
+		\node[box, right=0.2cm of vid, minimum width=2.2cm] (stab)
+			{Bù rung\\ORB + RANSAC};
+		\node[box, right=0.2cm of stab, minimum width=2.5cm, fill=orange!15] (det)
+			{\textbf{Bộ phát hiện}\\YOLOv8s (exp06)\\/ Faster R-CNN / RF-DETR};
+		\node[box, right=0.2cm of det, minimum width=1.9cm] (trk)
+			{\textbf{ByteTrack}\\gắn ID};
+		\node[box, right=0.2cm of trk, minimum width=2.6cm, fill=green!18] (cnt)
+			{\textbf{Bộ đếm qua vạch}\\nhóm tự viết};
+		\draw[arr] (vid) -- (stab); \draw[arr] (stab) -- (det);
+		\draw[arr] (det) -- (trk);  \draw[arr] (trk) -- (cnt);
+		\node[box, below=0.5cm of cnt.south east, anchor=north east, text width=6.6cm, fill=gray!10]
+			(out) {Kết quả: video chú thích, \texttt{events.csv}, \texttt{counts.csv}, \texttt{tracks.csv}, \texttt{run\_config.json}};
+		\draw[arr] (cnt.south) -- (cnt.south |- out.north);
+		\draw[arr] (ui.south -| det) -- (det.north);
+	\end{tikzpicture}
+	\end{center}
+	\vspace{0.2em}
+	{\footnotesize Mỗi tầng chỉ nhận đầu ra của tầng trước theo một định dạng cố định
+	$\Rightarrow$ \textbf{đổi bộ phát hiện không phải sửa tracker, bộ đếm hay giao diện.}}
+\end{frame}
+
+% =====================================================================
+\section{Dữ liệu}
+% =====================================================================
+
+% ---------------------------------------------------------- SLIDE 4
+\begin{frame}{4. Dữ liệu tự thu thập: 16 video, 1.175 ảnh}
+	\begin{columns}[T]
+		\begin{column}{0.56\textwidth}
+			\fitbox{%
+			\begin{tabular}{lrrrrl}
+				\toprule
+				\textbf{Tập} & \textbf{Ảnh} & \textbf{person} & \textbf{motor.} & \textbf{bicycle} & \textbf{Video}\\
+				\midrule
+				Huấn luyện & 700 & 20.526 & 8.501 & 688 & v1--v5, v7, v8, v11, v15\\
+				Kiểm định & 155 & 7.085 & 2.286 & 157 & v5, v10, v16\\
+				Kiểm thử & 320 & 9.330 & 3.717 & 110 & v6, v9, v12, v13, v14\\
+				\midrule
+				\textbf{Tổng} & \textbf{1.175} & \textbf{36.941} & \textbf{14.504} & \textbf{955} & 16 video\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.5em}
+			\begin{itemize}\setlength\itemsep{0.2em}
+				\item \textbf{Chia theo video}, không chia ngẫu nhiên theo khung hình
+					$\Rightarrow$ tránh mAP cao giả.
+				\item v10 làm \textbf{vùng đệm} giữa train và test (quay liền trước v9).
+				\item Nhãn khởi đầu do YOLO11x gán, nhóm \textbf{kiểm tay toàn bộ} 1.175 ảnh.
+			\end{itemize}
+		\end{column}
+		\begin{column}{0.42\textwidth}
+			\fitfig[\textwidth]{figures/fig4_3_labels.jpg}
+			\begin{center}\scriptsize Quy ước COCO: người lái có hộp \texttt{person} riêng,
+			hộp xe chỉ bao chiếc xe\end{center}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 5
+\begin{frame}{5. Tiền xử lý: mặt nạ ROI và bù rung camera}
+	\begin{columns}[T]
+		\begin{column}{0.48\textwidth}
+			\textbf{Mặt nạ ROI.} Tô đen ngoài lối đi qua cổng ở \emph{cả} lúc gán nhãn,
+			huấn luyện và suy luận.
+			\begin{itemize}\setlength\itemsep{0.15em}
+				\item[] {\footnotesize Giảm công gán nhãn, loại nguồn đếm nhầm, ảnh vào mạng giống nhau ở mọi giai đoạn.}
+			\end{itemize}
+			\vspace{0.4em}
+			\textbf{Bù rung.} ORB + RANSAC ước lượng homography so với khung hình tham chiếu,
+			rồi dời ROI và vạch theo.
+			\begin{itemize}\setlength\itemsep{0.15em}
+				\item[] {\footnotesize Điểm đặc trưng chỉ lấy \emph{ngoài} các hộp phát hiện, vì người và xe đang đi không phải nền tĩnh.}
+			\end{itemize}
+		\end{column}
+		\begin{column}{0.50\textwidth}
+			\fitbox{%
+			\begin{tabular}{lccc}
+				\toprule
+				\textbf{Video} & \textbf{Khung ghép được} & \textbf{Dịch dọc (px)} & \textbf{Lệch nền}\\
+				\midrule
+				v1 & 8/8 & $-8 \dots +34$ & 32,9 $\to$ 12,3\\
+				v2 & 8/8 & $-6 \dots +21$ & 42,9 $\to$ 16,7\\
+				v3 & 23/23 & $-161 \dots +21$ & 46,6 $\to$ 16,5\\
+				v4 & 25/25 & $-92 \dots +95$ & 53,3 $\to$ 21,7\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.6em}
+			\begin{center}
+			{\footnotesize Mọi khung hình đều ghép được;\\ \textbf{độ lệch nền giảm khoảng 60\%}.}
+			\end{center}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Thực nghiệm phát hiện đối tượng}
+% =====================================================================
+
+% ---------------------------------------------------------- SLIDE 6
+\begin{frame}{6. Thiết kế thí nghiệm: mỗi lần chỉ đổi một yếu tố}
+	\begin{columns}[T]
+		\begin{column}{0.56\textwidth}
+			\fitbox{%
+			\begin{tabular}{llll}
+				\toprule
+				\textbf{Run} & \textbf{Kiến trúc} & \textbf{Khởi tạo} & \textbf{Khác mốc ở}\\
+				\midrule
+				B0 & v8s / 26s & COCO & (mốc zero-shot)\\
+				exp01 & YOLO11s & COCO & dữ liệu công khai\\
+				\textbf{exp02} & \textbf{YOLOv8s} & \textbf{COCO} & \textbf{(mốc)}\\
+				exp03 & YOLO26s & COCO & kiến trúc\\
+				exp04 & YOLOv8s & ngẫu nhiên & khởi tạo\\
+				exp05 & YOLO26s & ngẫu nhiên & kiến trúc + khởi tạo\\
+				exp06 & YOLOv8s & COCO & \textbf{thêm} 220 ảnh D7\\
+				exp07 & YOLOv8s & COCO & \textbf{thay} 220 ảnh D3 bằng D7\\
+				\bottomrule
+			\end{tabular}}
+		\end{column}
+		\begin{column}{0.42\textwidth}
+			\begin{block}{Giao thức đánh giá}
+				\footnotesize
+				\begin{itemize}\setlength\itemsep{0.2em}
+					\item Tham số train \textbf{ghim giống hệt} ở mọi run; một bài kiểm thử tự động xác nhận config chỉ khác ở trường được phép.
+					\item Ngưỡng conf chọn theo F1 \textbf{trên val}, không bao giờ trên test.
+					\item \textbf{Bootstrap theo cặp} (500--1.000 lần, lấy mẫu theo khối 30 giây) để biết chênh lệch có thật hay do chọn ảnh test.
+					\item Mỗi cấu hình train \textbf{một seed} $\Rightarrow$ hiệu cỡ 0,01 chỉ đọc là ``cải thiện nhỏ''.
+				\end{itemize}
+			\end{block}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 7
+\begin{frame}{7. Kết quả 1: fine-tune là yếu tố lớn nhất}
+	\begin{columns}[T]
+		\begin{column}{0.50\textwidth}
+			\fitbox{%
+			\begin{tabular}{lccc}
+				\toprule
+				\textbf{Mô hình} & \textbf{mAP50} & \textbf{mAP50-95} & \textbf{AP50 \emph{bicycle}}\\
+				\midrule
+				B0 YOLOv8s (COCO) & 0,512 & 0,333 & 0,394\\
+				B0 YOLO26s (COCO) & 0,525 & 0,346 & 0,410\\
+				\textbf{exp02} v8s fine-tune & \textbf{0,782} & \textbf{0,544} & \textbf{0,594}\\
+				exp03 26s fine-tune & 0,769 & 0,524 & 0,559\\
+				exp04 v8s ngẫu nhiên & 0,675 & 0,431 & 0,323\\
+				exp05 26s ngẫu nhiên & 0,688 & 0,417 & 0,382\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.4em}
+			\fitbox{%
+			\begin{tabular}{lc}
+				\toprule
+				\textbf{So sánh (bootstrap, KTC 95\%)} & \textbf{$\Delta$ mAP50-95}\\
+				\midrule
+				exp02 $-$ B0 (fine-tune) & $+0{,}211$ [0,182; 0,242]\\
+				exp02 $-$ exp04 (pretrained) & $+0{,}119$ [0,087; 0,152]\\
+				exp02 $-$ exp03 (v8s vs 26s, PM) & $+0{,}006$ [0,000; 0,010]\\
+				\bottomrule
+			\end{tabular}}
+		\end{column}
+		\begin{column}{0.48\textwidth}
+			\fitfig[\textwidth]{figures/fig4_9_b0_vs_exp06.jpg}
+			\begin{center}\scriptsize Cùng một khung hình v9: mô hình COCO bắt được
+			\textbf{27/54} người, bản fine-tune bắt \textbf{51/54}\end{center}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 8
+\begin{frame}{8. Phần tăng nằm ở đâu? Cảnh tối và cảnh đông}
+	\begin{columns}[T]
+		\begin{column}{0.52\textwidth}
+			\fitbox{%
+			\begin{tabular}{lcccc}
+				\toprule
+				\textbf{mAP50-95} & \textbf{v5} & \textbf{v10} & \textbf{v6} & \textbf{v9}\\
+				 & sáng, thưa & tối, rất đông & trưa, thưa & chạng vạng, đông\\
+				\midrule
+				B0 YOLOv8s & 0,663 & \alert{0,246} & 0,439 & 0,308\\
+				exp02 fine-tune & 0,700 & \textbf{0,446} & 0,590 & 0,526\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.7em}
+			\begin{itemize}\setlength\itemsep{0.3em}
+				\item Ở cảnh \textbf{sáng, thưa} (v5), mô hình COCO đã gần bằng bản fine-tune
+					(0,663 so với 0,700).
+				\item Ở cảnh \textbf{tối, rất đông} (v10), khoảng cách gấp đôi.
+				\item Recall của B0 rơi từ \textbf{0,82} (dưới 30 vật/ảnh) xuống \textbf{0,40}
+					(từ 90 vật); exp02 vẫn giữ \textbf{0,80}.
+			\end{itemize}
+		\end{column}
+		\begin{column}{0.46\textwidth}
+			\fitfig[\textwidth]{figures/fig4_4_val_curves.jpg}
+			\begin{center}\scriptsize Run pretrained hội tụ nhanh hơn ~5 lần:
+			epoch tốt nhất 38--76 so với 164--172\end{center}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 9
+\begin{frame}{9. Kết quả 2: so với họ R-CNN và transformer}
+	\fitbox{%
+	\begin{tabular}{llccccc}
+		\toprule
+		\textbf{Mô hình} & \textbf{Chấm} & \textbf{AP50 person} & \textbf{AP50 motor.} & \textbf{AP50 bicycle} & \textbf{mAP50} & \textbf{mAP50-95}\\
+		\midrule
+		R-CNN (AlexNet) & T & 0,081 & 0,142 & 0,094 & 0,106 & 0,042\\
+		Fast R-CNN & T & 0,307 & 0,425 & 0,047 & 0,260 & 0,083\\
+		Faster R-CNN từ đầu & T & 0,690 & 0,719 & 0,278 & 0,563 & 0,249\\
+		Faster R-CNN tinh chỉnh & T & 0,758 & 0,773 & 0,225 & 0,585 & 0,273\\
+		\midrule
+		exp02 YOLOv8s (gate\_v1) & U & 0,899 & 0,881 & 0,397 & 0,725 & 0,518\\
+		\textbf{exp06 YOLOv8s (gate\_v2)} & U & \textbf{0,916} & \textbf{0,881} & \textbf{0,529} & \textbf{0,775} & \textbf{0,560}\\
+		RF-DETR Large fine-tune$^\dagger$ & R & -- & -- & -- & 0,842 & 0,599\\
+		\bottomrule
+	\end{tabular}}
+	\vspace{0.3em}
+	{\scriptsize Test gate\_v2, 320 ảnh. \textbf{U}: \texttt{model.val} của ultralytics;
+	\textbf{T}: công cụ riêng của nhánh R-CNN; \textbf{R}: COCO eval của \texttt{rfdetr}.
+	$^\dagger$ v10 nằm trong tập train của nhánh này.}
+	\vspace{0.4em}
+	\begin{itemize}\setlength\itemsep{0.15em}
+		\item \footnotesize Họ R-CNN tái lập \textbf{đúng trình tự lịch sử}; bước nhảy lớn nhất là
+			thay Selective Search bằng RPN (recall@IoU\,0,7 của Selective Search chỉ \textbf{0,437} $\Rightarrow$ trần cứng).
+		\item \footnotesize RF-DETR cho số cao nhất nhưng \textbf{lớn gấp ba}, chia dữ liệu khác và \alert{chưa đo tốc độ}.
+	\end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 10
+\begin{frame}{10. Kết quả 3: tổng quát hóa sang bối cảnh mới}
+	\begin{columns}[T]
+		\begin{column}{0.52\textwidth}
+			\fitbox{%
+			\begin{tabular}{lccc}
+				\toprule
+				\textbf{$\Delta$ mAP50-95 PM} & \textbf{D3 cổng} & \textbf{D3 góc cao} & \textbf{C8 tầng hầm}\\
+				\midrule
+				exp06 $-$ exp02 (\textbf{thêm} 220 ảnh D7) & $+0{,}011$ & $+0{,}010$ & $\mathbf{+0{,}061}$\\
+				exp07 $-$ exp02 (\textbf{thay} 220 ảnh D3) & $\alert{-0{,}010}$ & $\alert{-0{,}007}$ & $+0{,}026$\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.6em}
+			\begin{itemize}\setlength\itemsep{0.3em}
+				\item Cơ chế chính là \textbf{giảm báo nhầm trên nền lạ}: ở v12, báo nhầm
+					\emph{person} giảm \textbf{800 $\to$ 346}; ở tầng hầm \textbf{338 $\to$ 73}.
+				\item Ảnh lối giữ xe có cây cảnh, cột, chậu, rào chắn --- đóng vai
+					\textbf{mẫu nền khó}.
+				\item[$\Rightarrow$] \textbf{Cộng thêm} dữ liệu đa dạng, \alert{không thay thế}
+					dữ liệu của đúng nơi triển khai.
+			\end{itemize}
+		\end{column}
+		\begin{column}{0.46\textwidth}
+			\fitfig[\textwidth]{figures/fig4_6_ap_by_scene.jpg}
+			\begin{center}\scriptsize AP theo bối cảnh test của B0, exp02, exp06 và exp07\end{center}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 11
+\begin{frame}{11. Lỗi còn lại tập trung ở đâu}
+	\begin{columns}[T]
+		\begin{column}{0.50\textwidth}
+			\fitbox{%
+			\begin{tabular}{ll}
+				\toprule
+				\textbf{Nhóm lỗi} & \textbf{Bằng chứng}\\
+				\midrule
+				Vật nhỏ, ở xa & Recall người dưới 32\,px: exp02 \textbf{0,64}, B0 0,13;\\
+				 & từ 48\,px trở lên: trên 0,93\\
+				Cảnh rất đông & Recall exp02 0,92 $\to$ 0,80 khi mật độ\\
+				 & từ dưới 30 lên trên 90 vật/ảnh\\
+				Xe đạp $\to$ xe máy & 16/59 xe (exp02); Faster R-CNN 52--63\%\\
+				Báo nhầm vật tĩnh lạ & Lá cọ, chậu cây, cột đèn, thùng rác\\
+				Người ngồi, vùng tối & Recall exp06 0,23 ở tầng hầm (B0 0,76)\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.4em}
+			{\footnotesize Nhầm lẫn \emph{người} $\leftrightarrow$ \emph{xe máy} chỉ khoảng \textbf{3\%} số xe máy
+			$\Rightarrow$ quy ước COCO (người lái có hộp riêng) \textbf{không} gây nhầm lớn.}
+		\end{column}
+		\begin{column}{0.48\textwidth}
+			\fitfig[\textwidth]{figures/fig4_5_recall_by_size.jpg}
+			\begin{center}\scriptsize Recall theo chiều cao hộp
+			$\Rightarrow$ \textbf{đặt vạch đếm ở vùng vật đã đủ lớn}\end{center}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Theo vết, đếm và hệ thống}
+% =====================================================================
+
+% ---------------------------------------------------------- SLIDE 12
+\begin{frame}{12. Bộ đếm qua vạch: bốn điều kiện của một lượt}
+	\begin{columns}[T]
+		\begin{column}{0.50\textwidth}
+			{\footnotesize Điểm neo \textbf{A = tâm cạnh đáy hộp} (chỗ bánh xe / bàn chân chạm đất).
+			Khoảng cách có dấu tới vạch $P_1P_2$:}
+			\[ \textstyle d = \frac{(P_2 - P_1) \times (A - P_1)}{\lVert P_2 - P_1 \rVert} \]
+			\fitbox{%
+			\begin{tabular}{cll}
+				\toprule
+				\# & \textbf{Điều kiện} & \textbf{Chống lỗi}\\
+				\midrule
+				1 & Đi hết qua dải trễ $\pm m$ & hộp rung trên vạch\\
+				2 & Ở phía mới đủ $c$ khung hình & hộp nhảy 1 khung\\
+				3 & Đoạn nối cắt đúng đoạn $P_1P_2$ & đi vòng qua đầu mút\\
+				4 & Track đã sống đủ $k$ khung hình & track rác\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.4em}
+			{\footnotesize Lớp của track = lớp có \textbf{tổng conf lớn nhất qua cả track}
+			$\Rightarrow$ xe ở xa bị gọi là xe đạp vài khung, đến gần vẫn tính là xe máy.}
+		\end{column}
+		\begin{column}{0.48\textwidth}
+			\fitfig[\textwidth]{figures/fig5_2_counting_logic.jpg}
+			\vspace{0.2em}
+			{\footnotesize \textbf{203} bài kiểm thử tự động (pytest), trong đó \textbf{17} tình huống
+			riêng của bộ đếm. Bất biến: RÒNG = (phía cuối $-$ phía đầu)/2, kiểm trên 200 quỹ đạo ngẫu nhiên.}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 13
+\begin{frame}{13. Giao diện: đếm trực tiếp trên video}
+	\begin{columns}[T]
+		\begin{column}{0.62\textwidth}
+			\includegraphics[width=\textwidth]{figures/gui_counts_row1.jpg}
+			\vspace{0.3em}
+			\fitfig[\textwidth]{figures/gui_frame.jpg}
+		\end{column}
+		\begin{column}{0.36\textwidth}
+			{\footnotesize
+			\begin{itemize}\setlength\itemsep{0.2em}
+				\item Chạy \textbf{cục bộ}, video không rời khỏi máy.
+				\item Vẽ vạch và ROI bằng chuột; 16 video đã có \textbf{vạch gợi ý} sẵn.
+				\item Tạm dừng $\to$ đổi tham số $\to$ chạy tiếp, giữ nguyên ID.
+				\item Đổi $k$, $c$, $m$, vạch thì \textbf{đếm lại từ quỹ đạo} trong vài giây,
+					không chạy lại mô hình.
+			\end{itemize}}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 14
+\begin{frame}{14. Kết quả đếm và vị trí vạch}
+	\begin{columns}[T]
+		\begin{column}{0.49\textwidth}
+			\textbf{Đếm theo khung hình} (có nhãn đối chiếu):
+			\fitbox{%
+			\begin{tabular}{lcccc}
+				\toprule
+				 & \multicolumn{2}{c}{\textbf{person}} & \multicolumn{2}{c}{\textbf{motorbike}}\\
+				\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+				\textbf{Mô hình} & Sai số & Lệch & Sai số & Lệch\\
+				\midrule
+				B0 YOLOv8s & 35,2\% & $-17{,}1\%$ & 34,8\% & $-5{,}7\%$\\
+				exp02 & 10,8\% & $+9{,}2\%$ & 14,3\% & $+5{,}0\%$\\
+				exp03 (26s) & \textbf{8,0\%} & $-5{,}0\%$ & \textbf{13,2\%} & $-3{,}2\%$\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.4em}
+			{\footnotesize \alert{mAP cao nhất không có nghĩa là đếm tốt nhất:}
+			exp02 có mAP cao nhất nhưng đếm dư người 9\%. Ngưỡng cuối cùng phải chỉnh
+			theo \emph{sai số đếm}, không theo mAP.}
+		\end{column}
+		\begin{column}{0.49\textwidth}
+			\textbf{Đếm lượt qua vạch} (v12, 30 giây đầu):
+			\fitbox{%
+			\begin{tabular}{lccc}
+				\toprule
+				\textbf{Vị trí vạch} & \textbf{$m$ (px)} & \textbf{Xe máy RA} & \textbf{Quay đầu}\\
+				\midrule
+				Ngay trong cổng & 11 & 18 & 10\\
+				(hàng xe đứng chờ) & 25 & 12 & 4\\
+				 & 40 & \alert{8} & 0\\
+				\midrule
+				Trong sân & 11 & 28 & 1\\
+				(dòng xe đi đều) & 25 & 28 & 1\\
+				 & 40 & \textbf{27} & 1\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.4em}
+			{\footnotesize $\Rightarrow$ \textbf{Vị trí vạch ảnh hưởng tới số đếm nhiều hơn mọi tham số.}
+			Đặt vạch ở chỗ dòng xe đã đi đều, không ở chỗ đứng chờ.
+			Đối chiếu với \texttt{ObjectCounter} của ultralytics: số xe máy \textbf{khớp tuyệt đối}.}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 15
+\begin{frame}{15. Hiệu năng: chạy được trên laptop không GPU rời}
+	\begin{columns}[T]
+		\begin{column}{0.47\textwidth}
+			\fitbox{%
+			\begin{tabular}{lcc}
+				\toprule
+				\textbf{Công đoạn} & \textbf{Chỉ CPU} & \textbf{GPU Intel (OpenVINO)}\\
+				\midrule
+				Mô hình + tracker & 175--195 ms & \textbf{$\sim$53 ms}\\
+				Bù rung & $\sim$10 ms & $\sim$7 ms\\
+				Vẽ & $\sim$20 ms & $\sim$18 ms\\
+				\midrule
+				\textbf{Tốc độ} & $\sim$4 fps & \textbf{$\sim$11 fps}\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.3em}
+			{\footnotesize Laptop Core Ultra 5, exp06, imgsz 960. Riêng mô hình:
+			137\,ms $\to$ 32\,ms, mAP gần như không đổi (0,5207 $\to$ 0,5202).
+			Theo kịp video 30\,fps ở stride 3.}
+		\end{column}
+		\begin{column}{0.51\textwidth}
+			\fitbox{%
+			\begin{tabular}{lccc}
+				\toprule
+				\textbf{Mô hình} & \textbf{Vùng đề xuất} & \textbf{Tổng/ảnh} & \textbf{FPS}\\
+				\midrule
+				YOLOv8m @960 & -- & 0,041 s & \textbf{24,2}\\
+				Faster R-CNN & -- & 0,069 s & 14,4\\
+				Fast R-CNN & 3,2 s (CPU) & 3,40 s & \alert{0,29}\\
+				R-CNN (AlexNet) & 3,2 s (CPU) & 5,90 s & \alert{0,17}\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.3em}
+			{\footnotesize RTX 3050 Laptop, batch 1.
+			\textbf{R-CNN và Fast R-CNN không dùng được cho video}: một phút video 30\,fps
+			mất 2,9 và 1,7 giờ, phần lớn do Selective Search.
+			Thay bằng RPN: nhanh hơn \textbf{$\sim$49 lần} và chính xác hơn.}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 16
+\begin{frame}{16. Lưu lượng thực tế tại cổng trường}
+	\begin{columns}[T]
+		\begin{column}{0.46\textwidth}
+			\fitbox{%
+			\begin{tabular}{lcccc}
+				\toprule
+				\textbf{Video} & \textbf{Giờ} & \textbf{Xe/ph} & \textbf{Người/ph} & \textbf{\% RA}\\
+				\midrule
+				v1 & 07:57 & 34 & 45 & \textbf{0\%}\\
+				v6 & 11:29 & 46 & 112 & 93\%\\
+				v2 & 12:18 & 99 & 208 & 26\%\\
+				v3 & 14:08 & 75 & 136 & 57\%\\
+				v9 & 17:26 & 87 & 206 & 85\%\\
+				v10 & 17:32 & 77 & 187 & 85\%\\
+				v7 & 17:39 & \textbf{99} & 191 & 82\%\\
+				v8 & 17:44 & 55 & 84 & 74\%\\
+				\bottomrule
+			\end{tabular}}
+		\end{column}
+		\begin{column}{0.52\textwidth}
+			\begin{itemize}\setlength\itemsep{0.3em}
+				\item \textbf{Chiều đi đảo theo giờ}: sáng gần như chỉ có lượt vào;
+					11:29 và 17:26--17:39 có 82--93\% lượt ra.
+				\item \textbf{Cao điểm 17:26--17:39}: 77--99 xe và 187--206 người mỗi phút.
+				\item \textbf{Đông mà thông, hay ùn?} Ghép lưu lượng với mật độ:
+					v10 mật độ cao nhất (74,6 người/khung hình) nhưng lưu lượng thấp hơn v9, v7
+					$\Rightarrow$ \alert{dấu hiệu ùn}. v7 mật độ thấp hơn mà lưu lượng cao nhất
+					$\Rightarrow$ đông nhưng còn thông.
+			\end{itemize}
+			\vspace{0.2em}
+			{\footnotesize Mỗi khung giờ chỉ có một lần quay $\Rightarrow$ đây là \emph{xu hướng},
+			chưa phải kết luận chắc chắn.}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Kết luận}
+% =====================================================================
+
+% ---------------------------------------------------------- SLIDE 17
+\begin{frame}{17. Kết luận}
+	\begin{columns}[T]
+		\begin{column}{0.49\textwidth}
+			\textbf{Sản phẩm}
+			\begin{itemize}\setlength\itemsep{0.2em}
+				\item Bộ dữ liệu \textbf{1.175 ảnh} từ 16 video, kiểm tay toàn bộ, chia theo video.
+				\item Mô hình \textbf{exp06}: YOLOv8s fine-tune, mAP50 \textbf{0,775},
+					mAP50-95 \textbf{0,560}, conf 0,467.
+				\item Bộ đếm qua vạch tự viết + giao diện web cục bộ, \textbf{$\sim$11 fps}
+					trên GPU tích hợp.
+			\end{itemize}
+		\end{column}
+		\begin{column}{0.49\textwidth}
+			\textbf{Kết luận phương pháp}
+			\begin{itemize}\setlength\itemsep{0.2em}
+				\item mAP cao trên dữ liệu công khai \alert{không} nói lên chất lượng ở nơi triển khai.
+				\item Khi chỉ có vài trăm ảnh, \textbf{trọng số pretrained quan trọng hơn lựa chọn kiến trúc}.
+				\item \textbf{Cộng thêm} dữ liệu đa dạng, không thay thế dữ liệu đúng nơi triển khai.
+				\item mAP cao nhất \alert{chưa chắc} đếm đúng nhất.
+				\item Dò tham số trên lưới: luôn kiểm giá trị tối ưu có nằm ở \textbf{biên lưới} không.
+			\end{itemize}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- SLIDE 18
+\begin{frame}{18. Hạn chế và hướng phát triển}
+	\begin{columns}[T]
+		\begin{column}{0.49\textwidth}
+			\begin{block}{Hạn chế đã biết}
+				\footnotesize
+				\begin{itemize}\setlength\itemsep{0.2em}
+					\item \alert{Chưa có ground truth số lượt qua vạch} $\Rightarrow$ chưa tính được
+						sai số đếm lượt, IDF1 hay MOTA. Vạch gợi ý chọn bằng \emph{tiêu chí thay thế}.
+					\item Cảnh đông còn 47--72 track ``quay đầu'' trong 180 giây.
+					\item Mỗi cấu hình chỉ train một seed.
+					\item Nhánh R-CNN và RF-DETR dùng công cụ chấm khác.
+				\end{itemize}
+			\end{block}
+		\end{column}
+		\begin{column}{0.49\textwidth}
+			\begin{block}{Hướng phát triển}
+				\footnotesize
+				\begin{itemize}\setlength\itemsep{0.2em}
+					\item \textbf{Đếm tay} một số đoạn video đông (v3, v7, v9, v10, v12)
+						$\Rightarrow$ có sai số đếm lượt thật, chọn lại vạch theo sai số đó.
+					\item So sánh tracker công bằng trên \emph{cùng bộ hộp phát hiện}
+						(ByteTrack, BoT-SORT, OC-SORT, StrongSORT).
+					\item Vật nhỏ: thử imgsz 1280 hoặc cắt lát ảnh (SAHI).
+					\item Chạy RF-DETR qua giao diện để đo tốc độ và sai số đếm, không chỉ mAP.
+					\item Nhận luồng camera trực tiếp.
+				\end{itemize}
+			\end{block}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% =====================================================================
+\hustthankyou
+
+% =====================================================================
+% SLIDE DỰ PHÒNG CHO PHẦN HỎI ĐÁP (không tính vào 15 phút)
+% =====================================================================
+\useStyleHustFull
+\hidePageNumber
+
+\begin{frame}{Dự phòng A --- Ngưỡng conf khác nhau giữa các kiến trúc}
+	\fitbox{%
+	\begin{tabular}{llcccc}
+		\toprule
+		\textbf{Mô hình} & \textbf{Lớp} & \textbf{Ngưỡng} & \textbf{Precision} & \textbf{Recall} & \textbf{F1}\\
+		\midrule
+		Faster R-CNN & person & 0,225 & 0,847 & 0,762 & 0,802\\
+		tinh chỉnh từ SoICT & motorbike & 0,300 & 0,783 & 0,626 & 0,696\\
+		 & bicycle & 0,125 & 0,754 & 0,274 & 0,402\\
+		\midrule
+		YOLOv8m @960 & person & 0,022 & 0,767 & 0,709 & 0,737\\
+		NMS 0,5 & motorbike & 0,050 & 0,669 & 0,576 & 0,619\\
+		 & bicycle & 0,275 & 0,628 & 0,484 & 0,547\\
+		\bottomrule
+	\end{tabular}}
+	\vspace{0.4em}
+	{\footnotesize Ngưỡng tối ưu của lớp \emph{person} chênh \textbf{khoảng mười lần} giữa hai kiến trúc,
+	nên không dùng chung một ngưỡng cho các mô hình khác nhau.
+	Giá trị tối ưu còn phải được kiểm tra xem có nằm ở \textbf{biên lưới tìm kiếm} hay không:
+	trên lưới bắt đầu từ 0,05, kết quả trả về là 0,050 --- đúng biên, không phải cực trị.
+	Lưới mở rộng xuống 0,002 cho ngưỡng 0,022, F1 0,737 so với 0,716.}
+\end{frame}
+
+\begin{frame}{Dự phòng B --- YOLOv8s so với YOLO26s}
+	\fitbox{%
+	\begin{tabular}{lll}
+		\toprule
+		 & \textbf{YOLOv8s} & \textbf{YOLO26s}\\
+		\midrule
+		Khối backbone/neck & C2f & C3k2 + C2PSA (self-attention)\\
+		Head & anchor-free, tách nhánh & hai head: o2m và o2o\\
+		Hồi quy hộp & DFL, 16 bin mỗi cạnh & bỏ DFL, hồi quy thẳng\\
+		Hậu xử lý & \textbf{cần NMS} & \textbf{không cần NMS}\\
+		Tham số / GFLOPs & 11,1 M / 64,5 & 10,0 M / 51,9\\
+		Suy luận (ms/ảnh) & \textbf{12,6--13,2} & 14,7--16,8\\
+		Train (s/epoch) & \textbf{15,4} & 23,0\\
+		Epoch tốt nhất & 76 & \textbf{38}\\
+		\bottomrule
+	\end{tabular}}
+	\vspace{0.4em}
+	{\footnotesize YOLO26s ít hơn 20\% FLOPs nhưng \textbf{chậm hơn 17--27\%} trên T4:
+	khối attention tận dụng GPU kém hơn convolution thuần.
+	Độ chính xác hai bên gần như hòa ở person + motorbike (chênh 0,006).
+	Ưu điểm thực tế của YOLO26s: hội tụ nhanh gấp đôi và bỏ được tham số ngưỡng NMS.}
+\end{frame}
+
+\begin{frame}{Dự phòng C --- Vì sao R-CNN và Fast R-CNN kém đến vậy}
+	\begin{columns}[T]
+		\begin{column}{0.48\textwidth}
+			\fitbox{%
+			\begin{tabular}{lccc}
+				\toprule
+				\textbf{Tập} & \textbf{Vùng/ảnh} & \textbf{Recall @0,5} & \textbf{Recall @0,7}\\
+				\midrule
+				Huấn luyện & 6.723 & 0,939 & 0,486\\
+				Kiểm định & 7.879 & 0,925 & 0,438\\
+				Kiểm thử & 6.968 & 0,930 & \alert{0,437}\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.5em}
+			{\footnotesize Ở IoU 0,7, \textbf{chưa tới một nửa} số đối tượng có vùng đề xuất
+			Selective Search đủ khít. Bộ phân loại phía sau không thể vượt trần này
+			$\Rightarrow$ mAP75 của Fast R-CNN (0,028) và R-CNN (0,026) gần bằng 0.}
+		\end{column}
+		\begin{column}{0.50\textwidth}
+			\fitbox{%
+			\begin{tabular}{lcccc}
+				\toprule
+				\textbf{Mô hình} & \textbf{TP} & \textbf{Loc} & \textbf{Dup} & \textbf{BG}\\
+				\midrule
+				YOLOv8m NMS 0,5 & 74,0 & 16,4 & 2,4 & 5,8\\
+				YOLOv8m NMS 0,7 & 69,7 & 12,1 & \alert{12,4} & 4,6\\
+				Faster R-CNN t.chỉnh & \textbf{77,7} & 13,0 & 0,1 & 7,1\\
+				Fast R-CNN & 42,6 & \alert{28,5} & 0,2 & \alert{28,0}\\
+				R-CNN (AlexNet) & 20,1 & 10,0 & 0,0 & \alert{69,8}\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{0.4em}
+			{\footnotesize R-CNN sinh \textbf{274 hộp mỗi ảnh}, 69,8\% rơi vào nền.
+			AP \emph{bicycle} (0,094) cao hơn AP \emph{person} (0,081) chỉ vì vài hộp
+			tình cờ trúng 110 xe đạp --- không phản ánh năng lực nhận xe đạp.}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+\begin{frame}{Dự phòng D --- Trả lời các câu hỏi đã nhận}
+	\fitbox{%
+	\begin{tabular}{p{5.2cm}p{9.0cm}}
+		\toprule
+		\textbf{Câu hỏi} & \textbf{Trả lời}\\
+		\midrule
+		Có chọn khung hình ``quan trọng'' để đưa vào mô hình không?
+		 & Có, ở hai chỗ. Gán nhãn: 70\% khung hình train chọn theo độ đông, val/test rải đều.
+		   Suy luận: xử lý một khung hình mỗi \texttt{stride}, giữ $\sim$10 khung hình/giây.\\
+		\midrule
+		Vật lúc đầu nhỏ và mờ, vài khung hình sau mới rõ thì xử lý thế nào?
+		 & Tracker giữ ID; lớp bỏ phiếu theo conf trên \emph{cả track}; chỉ đếm track đã sống đủ $k$ khung hình;
+		   đặt vạch ở vùng vật đã đủ lớn; dùng imgsz 960 thay vì 640.\\
+		\midrule
+		Thiết kế tập nhãn ra sao khi thực tế lệch phân phối?
+		 & Thống kê theo instance từng lớp, báo thêm mAP person + motorbike; chia tập theo video;
+		   tự gán nhãn cảnh cổng vì dữ liệu công khai lệch miền; thêm dữ liệu bối cảnh khác theo kiểu \emph{cộng thêm}.\\
+		\midrule
+		Thêm hoặc xóa một lớp nhãn ảnh hưởng thế nào?
+		 & Thiếu lớp \emph{person} (exp01) làm người đi bộ bị nhận thành xe máy.
+		   Bỏ \emph{car}, \emph{large\_vehicle} vì gần như không có trong ROI.
+		   Lớp hiếm \emph{bicycle} (73 mẫu) có AP dao động mạnh; thêm mẫu (exp06) tăng AP50 từ 0,397 lên 0,529.\\
+		\bottomrule
+	\end{tabular}}
+\end{frame}
+
+\end{document}

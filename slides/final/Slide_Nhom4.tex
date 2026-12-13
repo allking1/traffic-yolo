@@ -1,0 +1,832 @@
+% =====================================================================
+% Slide thuyết trình BTL IT4653 - Nhóm 4 (bản 10 phút, 2 người trình bày)
+% Theme: beamerthemeHUST, 16:9, màu xanh HUST
+% Biên dịch: pdfLaTeX, chạy 2 lần (latexmk -pdf Slide_Nhom4.tex)
+% Kịch bản lời nói và thời lượng từng slide: KICH_BAN.md
+% =====================================================================
+\documentclass[t, aspectratio=169]{beamer}
+\usepackage[utf8]{vietnam}
+\usepackage{amsmath,amssymb}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{adjustbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+% --- Lề (phải đặt TRƯỚC khi nạp theme) ---
+\def\slideContentLeftMargin{0.9cm}
+\def\slideContentRightMargin{0.9cm}
+\def\hustHeaderHeight{1.15cm}
+
+\usepackage[blue, 169]{beamerthemeHUST}
+
+% Chân trang: logo HUST bắt đầu ở ~90% chiều cao trang (0,91 cm từ đáy), vạch kẻ ở ~93%.
+% Khai báo footline cao 1,2 cm để vùng nội dung của beamer dừng trên logo ~3 mm: nội dung tràn sẽ báo
+% "Overfull \vbox" thay vì lấn xuống logo, và các hình đặt theo \textheight tự co theo.
+\setbeamertemplate{footline}{\vspace*{1.2cm}}
+
+\renewcommand{\titlePageTitleX}{-0.5cm}
+\renewcommand{\titlePageTitleY}{0cm}
+\renewcommand{\hustTitleAlign}{\alignLeft}
+\renewcommand{\hustSubtitleAlign}{\alignLeft}
+\renewcommand{\hustAuthorAlign}{\alignLeft}
+\renewcommand{\hustInstAlign}{\alignLeft}
+
+% Vùng nội dung kết thúc ở ~86% chiều cao trang, phía trên logo chân trang (đã đo bằng khung thử).
+\newcommand{\fitbox}[2][0.70]{\adjustbox{max width=\textwidth, max totalheight=#1\textheight, center}{#2}}
+\newcommand{\fitfig}[3][\textwidth]{\adjustbox{max width=#1, max totalheight=#2\textheight, center}{\includegraphics{#3}}}
+
+% --- Màu ngữ nghĩa (xanh = chính / ưu điểm, cam = hạn chế, xanh lá = kết luận chính) ---
+\colorlet{barmain}{hustprimary}
+\colorlet{barmute}{gray!45}
+\definecolor{conorange}{RGB}{214,110,0}
+\definecolor{hlgreen}{RGB}{0,120,60}
+\newcommand{\con}[1]{\textcolor{conorange}{#1}}
+\newcommand{\HL}[1]{\textcolor{hlgreen}{\textbf{#1}}}
+\newcommand{\takeaway}[1]{{\small\HL{$\Rightarrow$ #1}}}
+\newcommand{\src}[1]{{\footnotesize\textcolor{gray}{#1}}}
+\newcommand{\pending}[1]{\textcolor{red}{\textbf{[#1]}}}
+\newcommand{\backbtn}[1]{\hfill\hyperlink{#1}{\beamerbutton{Quay lại slide chính}}}
+
+\setbeamertemplate{itemize items}[circle]
+\setbeamercolor{itemize item}{fg=hustprimary}
+\setbeamercolor{itemize subitem}{fg=hustprimary}
+\setbeamercolor{block title}{bg=hustprimary!15, fg=hustprimary}
+\setbeamercolor{block body}{bg=hustprimary!5}
+\setbeamerfont{frametitle}{size=\large, series=\bfseries}
+
+\pgfplotsset{
+	every axis/.append style={font=\footnotesize, scaled ticks=false, typeset ticklabels with strut, axis lines*=left, tick style={draw=none},
+		ymajorgrids, grid style={gray!20}},
+	/pgf/number format/use comma, /pgf/number format/1000 sep={.},
+}
+
+% Tên dài: tự đặt cỡ chữ và chỗ ngắt dòng (theme mặc định dùng \Huge, tên 4 dòng sẽ đè logo).
+\title{\texorpdfstring{{\fontsize{18}{22}\selectfont HỆ THỐNG NHẬN DIỆN NGƯỜI\\
+VÀ PHƯƠNG TIỆN DI CHUYỂN QUA CỔNG\\TRƯỜNG ĐẠI HỌC BÁCH KHOA HÀ NỘI}}{Hệ thống nhận diện người và phương tiện di chuyển
+qua cổng trường Đại học Bách khoa Hà Nội}}
+\subtitle{Bài tập lớn IT4653 -- Học sâu và ứng dụng}
+\author{\texorpdfstring{%
+Đặng Nguyễn Đức Huy -- 202416225 \quad Hồ Sỹ Toàn -- 202416368\\
+Lê Quang Phúc -- 202416316 \quad Nguyễn Nhật Minh -- 202416291}{%
+Đặng Nguyễn Đức Huy, Hồ Sỹ Toàn, Lê Quang Phúc, Nguyễn Nhật Minh}}
+\institute{Nhóm 4 -- GVHD: PGS. TS. Nguyễn Thị Kim Anh}
+\date{Hà Nội, 12/2026}
+
+\begin{document}
+
+\husttitlepage
+
+\resetPageCount
+\showPageNumber
+\useStyleHustFull
+\useThinBar
+
+% =====================================================================
+% NGƯỜI 1: bài toán, dữ liệu, mô hình
+% =====================================================================
+
+% ---------------------------------------------------------- 1. Phân công
+\begin{frame}{Phân công và đóng góp}
+	\vspace{6pt}
+	\begin{center}
+	\begin{tabular}{llp{5.3cm}r}
+		\toprule
+		\textbf{Họ và tên} & \textbf{MSSV} & \textbf{Công việc} & \textbf{Đóng góp}\\
+		\midrule
+		Đặng Nguyễn Đức Huy & 202416225 & Quản lý dự án & 20\%\\[2pt]
+		Hồ Sỹ Toàn & 202416368 & Thu thập, xử lý, gán nhãn dữ liệu; huấn luyện mô hình & \textbf{30\%}\\[2pt]
+		Lê Quang Phúc & 202416316 & Thu thập, xử lý, gán nhãn dữ liệu; huấn luyện mô hình & \textbf{30\%}\\[2pt]
+		Nguyễn Nhật Minh & 202416291 & Thu thập dữ liệu; huấn luyện mô hình & 20\%\\
+		\midrule
+		 & & & \textbf{100\%}\\
+		\bottomrule
+	\end{tabular}
+	\end{center}
+\end{frame}
+
+% ---------------------------------------------------------- 2. Bài toán
+\begin{frame}[label=s-baitoan]{Bài toán và mục đích}
+	\vspace{2pt}
+	\textbf{Bài toán.} Từ video quay cố định trên cao tại cổng trường, đếm số lượt đi qua cổng
+	theo \textbf{từng loại} và \textbf{từng chiều}, theo thời gian.
+	\begin{itemize}\setlength\itemsep{1pt}
+		\item Ba loại: \textbf{người đi bộ}, \textbf{xe máy}, \textbf{xe đạp}; người ngồi trên xe tính theo xe.
+		\item Hai chiều: \textbf{VÀO} / \textbf{RA}.
+	\end{itemize}
+	\vspace{4pt}
+	\begin{center}
+	\begin{tikzpicture}[
+		box/.style={draw=hustprimary, rounded corners=2pt, align=center, font=\small,
+			minimum height=0.95cm, inner sep=4pt, fill=hustprimary!8},
+		arr/.style={-{Stealth[length=2mm]}, thick, hustprimary}]
+		\node[box] (v) {Video};
+		\node[box, right=0.45cm of v] (d) {\textbf{Phát hiện}\\YOLO};
+		\node[box, right=0.45cm of d] (t) {\textbf{Theo vết}\\gắn ID};
+		\node[box, right=0.45cm of t] (c) {\textbf{Đếm}\\qua vạch};
+		\node[box, right=0.45cm of c, fill=hlgreen!10, draw=hlgreen] (s) {Thống kê\\theo phút};
+		\draw[arr] (v) -- (d); \draw[arr] (d) -- (t); \draw[arr] (t) -- (c); \draw[arr] (c) -- (s);
+	\end{tikzpicture}
+	\end{center}
+	\vspace{4pt}
+	\textbf{Mục đích.} Trả lời ba câu hỏi về giao thông ở cổng trường:
+	\begin{enumerate}\setlength\itemsep{1pt}
+		\item Khung giờ nào đông nhất, bao nhiêu lượt mỗi phút?
+		\item Đông nhưng vẫn thông, hay đã ùn?
+		\item Thành phần phương tiện và chiều đi thay đổi theo giờ ra sao?
+	\end{enumerate}
+\end{frame}
+
+% ---------------------------------------------------------- 3. Hướng tiếp cận ban đầu
+\begin{frame}[label=s-ban-dau]{Hướng tiếp cận ban đầu}
+	\relax{\small\textbf{Giả thuyết:} dùng mô hình và dữ liệu có sẵn là đủ, không cần tự gán nhãn.}
+	\vspace{2pt}
+	\begin{columns}[T]
+		\begin{column}{0.56\textwidth}
+			\textbf{(1) Mô hình COCO, không fine-tune (B0)}
+			\begin{itemize}\setlength\itemsep{0pt}\small
+				\item Cảnh đông: recall \textbf{0,82} $\to$ \con{\textbf{0,40}}.
+				\item Tăng IoU của NMS 0,7 $\to$ 0,95: recall xe máy 0,458 $\to$ 0,473, precision \con{0,47 $\to$ 0,15}.
+			\end{itemize}
+			\vspace{2pt}
+			\textbf{(2) Fine-tune trên dữ liệu công khai (exp01)}
+			\begin{itemize}\setlength\itemsep{0pt}\small
+				\item Intersection Traffic + SoICT-24: mAP50 \textbf{0,871} trên val công khai.
+				\item Ở cổng: thiếu \con{33\%} xe máy; \con{35\%} hộp ``xe máy'' là \textbf{người đi bộ} (không có lớp người).
+			\end{itemize}
+			\vspace{2pt}
+			\takeaway{Lỗi do dữ liệu, không do NMS: tự thu thập dữ liệu cổng.}
+		\end{column}
+		\begin{column}{0.42\textwidth}
+			\fitfig{0.56}{figures/exp01_gate_v9.jpg}
+			\begin{center}\vspace{-6pt}\footnotesize exp01 trên v9. Tím: hộp ``xe máy'' trùng người đi bộ\end{center}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- 4. Thu thập dữ liệu
+\begin{frame}{Thu thập dữ liệu}
+	\begin{columns}[T]
+		\begin{column}{0.40\textwidth}
+			\fitfig{0.36}{figures/fig4_1_scenes.jpg}
+			\vspace{1pt}
+			\begin{itemize}\setlength\itemsep{0pt}\small
+				\item \textbf{16 video}, $\approx$\textbf{79 phút}, 1920$\times$1080, quay từ trên cao (29/09 -- 10/12).
+				\item Thưa $\to$ rất đông: \textbf{58--75 người} mỗi khung hình (v9, v10).
+				\item \con{Chưa có cảnh trời mưa.}
+			\end{itemize}
+		\end{column}
+		\begin{column}{0.58\textwidth}
+			\centering
+			\begin{tikzpicture}
+			\begin{axis}[
+				width=7.9cm, height=5.3cm,
+				xmin=7, xmax=18.5, ymin=0.4, ymax=4.6,
+				xtick={7,9,11,13,15,17}, xticklabels={7h,9h,11h,13h,15h,17h},
+				ytick={1,2,3,4},
+				yticklabels={C8 tầng hầm, D7 lối giữ xe, D3 góc cao, D3 cổng},
+				ymajorgrids=false, xmajorgrids, grid style={gray!20},
+				xlabel={Giờ quay trong ngày},
+				legend style={at={(0.98,0.03)}, anchor=south east, font=\footnotesize, draw=none,
+					fill=white, fill opacity=0.85, text opacity=1, legend columns=3},
+				legend cell align=left,
+			]
+				% nền: buổi trong ngày
+				\fill[yellow!12] (axis cs:7,0.4) rectangle (axis cs:11,4.6);
+				\fill[orange!10] (axis cs:11,0.4) rectangle (axis cs:13.5,4.6);
+				\fill[gray!12] (axis cs:17.2,0.4) rectangle (axis cs:18.5,4.6);
+				\node[font=\footnotesize, gray] at (axis cs:9,4.42) {sáng};
+				\node[font=\footnotesize, gray] at (axis cs:12.25,4.42) {trưa};
+				\node[font=\footnotesize, gray] at (axis cs:15.2,4.42) {chiều};
+				\node[font=\footnotesize, gray] at (axis cs:17.85,0.62) {tối};
+				% train
+				\addplot[only marks, mark=*, mark size=3pt, barmain] coordinates {
+					(7.95,4) (12.30,4) (14.13,4) (14.50,4) (9.72,4) (17.65,4) (17.73,4)
+					(10.15,2) (17.33,2)};
+				\addlegendentry{train}
+				% val
+				\addplot[only marks, mark=diamond*, mark size=3.6pt, gray!70!black] coordinates {
+					(17.53,3.75) (17.48,2.25)};
+				\addlegendentry{val}
+				% test
+				\addplot[only marks, mark=square*, mark size=2.8pt, conorange] coordinates {
+					(11.48,4) (17.43,4.25) (10.23,3) (10.32,1) (10.35,1.2)};
+				\addlegendentry{test}
+				\node[font=\footnotesize, anchor=north] at (axis cs:7.95,3.85) {v1};
+				\node[font=\footnotesize, anchor=north] at (axis cs:9.72,3.85) {v5};
+				\node[font=\footnotesize, anchor=north] at (axis cs:11.48,3.85) {v6};
+				\node[font=\footnotesize, anchor=north] at (axis cs:12.30,3.85) {v2};
+				\node[font=\footnotesize, anchor=north] at (axis cs:14.3,3.85) {v3, v4};
+				\node[font=\footnotesize, anchor=east] at (axis cs:17.25,4.12) {v9 -- v8};
+				\node[font=\footnotesize, anchor=north] at (axis cs:10.23,2.85) {v12};
+				\node[font=\footnotesize, anchor=north] at (axis cs:10.15,1.85) {v11};
+				\node[font=\footnotesize, anchor=east] at (axis cs:17.2,2.1) {v15, v16};
+				\node[font=\footnotesize, anchor=west] at (axis cs:10.6,1.1) {v13, v14};
+			\end{axis}
+			\end{tikzpicture}
+			\\[-2pt]
+			{\footnotesize Mỗi điểm là một video, đặt theo giờ quay.}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- 5. Xử lý ảnh và gán nhãn
+\begin{frame}{Xử lý ảnh và gán nhãn}
+	\begin{columns}[T]
+		\begin{column}{0.47\textwidth}
+			\textbf{Xử lý ảnh đầu vào}
+			\begin{itemize}\setlength\itemsep{0pt}\small
+				\item \textbf{ROI}: tô đen ngoài lối đi.
+				\item \textbf{Bù rung}: ORB + RANSAC $\to$ homography; mọi khung hình đều ghép được.
+			\end{itemize}
+			\centering
+			\begin{tikzpicture}
+			\begin{axis}[
+				ybar, bar width=9pt, width=6.6cm, height=3.3cm, enlarge x limits=0.18,
+				ymin=0, ymax=68, ylabel={Lệch nền (px)},
+				symbolic x coords={v1,v2,v3,v4}, xtick=data,
+				nodes near coords, every node near coord/.append style={font=\footnotesize},
+				nodes near coords style={/pgf/number format/fixed, /pgf/number format/precision=1, /pgf/number format/use comma},
+				legend style={at={(0.5,1.03)}, anchor=south, font=\footnotesize, draw=none, legend columns=2},
+			]
+				\addplot[fill=barmute, draw=none] coordinates {(v1,32.9) (v2,42.9) (v3,46.6) (v4,53.3)};
+				\addplot[fill=barmain, draw=none] coordinates {(v1,12.3) (v2,16.7) (v3,16.5) (v4,21.7)};
+				\legend{trước bù, sau bù}
+			\end{axis}
+			\end{tikzpicture}\\[-2pt]
+			\takeaway{Lệch nền giảm $\approx$60\%.}
+		\end{column}
+		\begin{column}{0.51\textwidth}
+			\textbf{Gán nhãn}
+			\begin{center}
+			\begin{tikzpicture}[
+				box/.style={draw=hustprimary, rounded corners=2pt, align=center, font=\footnotesize,
+					minimum height=0.9cm, text width=2.05cm, inner sep=3pt, fill=hustprimary!8},
+				arr/.style={-{Stealth[length=1.8mm]}, thick, hustprimary}]
+				\node[box] (a) {Mô hình COCO\\gán sẵn nhãn};
+				\node[box, right=0.3cm of a] (b) {Nhóm sửa và\\\textbf{kiểm tra toàn bộ}};
+				\node[box, right=0.3cm of b, fill=hlgreen!10, draw=hlgreen] (c) {\textbf{1.175 ảnh}\\3 lớp};
+				\draw[arr] (a) -- (b); \draw[arr] (b) -- (c);
+			\end{tikzpicture}
+			\end{center}
+			\vspace{-4pt}
+			\fitbox[0.25]{%
+			\begin{tabular}{lrrrr}
+				\toprule
+				\textbf{Tập} & \textbf{Ảnh} & \textbf{person} & \textbf{motorbike} & \textbf{bicycle}\\
+				\midrule
+				Train & 700 & 20.526 & 8.501 & 688\\
+				Val & 155 & 7.085 & 2.286 & 157\\
+				Test & 320 & 9.330 & 3.717 & 110\\
+				\midrule
+				\textbf{Tổng} & \textbf{1.175} & \textbf{36.941} & \textbf{14.504} & \textbf{955}\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{2pt}
+			\begin{itemize}\setlength\itemsep{0pt}\small
+				\item \textbf{Chia theo video} $\Rightarrow$ không rò rỉ train/test.
+				\item Người lái có hộp \textit{person} riêng (quy ước COCO).
+			\end{itemize}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- 6a. Thực nghiệm 1
+\begin{frame}[label=s-exp1]{Thực nghiệm 1: fine-tune}
+	\relax{\small\HL{Fine-tune trên dữ liệu cổng là yếu tố lớn nhất; YOLOv8s và YOLO26s gần như hòa.}}
+	\vspace{2pt}
+	\begin{columns}[T]
+		\begin{column}{0.50\textwidth}
+			\centering
+			\begin{tikzpicture}
+			\begin{axis}[
+				ybar, bar width=12pt, width=6.9cm, height=4.6cm, enlarge x limits=0.35,
+				ymin=0, ymax=0.66, ylabel={mAP50-95 (test cổng)},
+				symbolic x coords={YOLOv8s,YOLO26s}, xtick=data,
+				yticklabel style={/pgf/number format/fixed, /pgf/number format/precision=1, /pgf/number format/use comma},
+				nodes near coords, every node near coord/.append style={font=\footnotesize},
+				nodes near coords style={/pgf/number format/fixed, /pgf/number format/fixed zerofill, /pgf/number format/precision=3, /pgf/number format/use comma},
+				legend style={at={(0.5,1.02)}, anchor=south, font=\footnotesize, draw=none, legend columns=3},
+			]
+				\addplot[fill=barmute, draw=none] coordinates {(YOLOv8s,0.333) (YOLO26s,0.346)};
+				\addplot[fill=hustprimary!45, draw=none] coordinates {(YOLOv8s,0.431) (YOLO26s,0.417)};
+				\addplot[fill=barmain, draw=none] coordinates {(YOLOv8s,0.544) (YOLO26s,0.524)};
+				\legend{Không train, Từ đầu, Fine-tune}
+			\end{axis}
+			\end{tikzpicture}
+		\end{column}
+		\begin{column}{0.48\textwidth}
+			\fitbox[0.30]{%
+			\begin{tabular}{lc}
+				\toprule
+				\textbf{Hiệu (bootstrap, KTC 95\%)} & \textbf{$\Delta$ mAP50-95}\\
+				\midrule
+				Fine-tune (exp02 $-$ B0) & $\mathbf{+0{,}211}$ [0,182; 0,242]\\
+				Pretrained (exp02 $-$ exp04) & $+0{,}119$ [0,087; 0,152]\\
+				v8s $-$ 26s (người + xe máy) & $+0{,}006$ [0,000; 0,010]\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{6pt}
+			\fitbox[0.30]{%
+			\begin{tabular}{lcc}
+				\toprule
+				 & \textbf{YOLOv8s} & \textbf{YOLO26s}\\
+				\midrule
+				Hậu xử lý & NMS & không NMS (head 1--1)\\
+				Hồi quy hộp & DFL 16 bin & bỏ DFL\\
+				GFLOPs & 64,5 & 51,9\\
+				Suy luận T4 (ms/ảnh) & \textbf{12,6--13,2} & 14,7--16,8\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{4pt}
+			\takeaway{Chọn YOLOv8s: nhanh hơn 17--27\%, chính xác ngang.}
+		\end{column}
+	\end{columns}
+	\vspace{2pt}
+	\src{Test cổng gate\_v1 (120 ảnh, 5.101 người, 1.718 xe máy). Mỗi thí nghiệm chỉ đổi một yếu tố.}
+\end{frame}
+
+% ---------------------------------------------------------- 6b. Thực nghiệm 2
+\begin{frame}{Thực nghiệm 2: đa dạng dữ liệu}
+	\relax{\small\HL{Dữ liệu bối cảnh khác nên được cộng thêm, không thay thế dữ liệu nơi triển khai.}}
+	\vspace{2pt}
+	\begin{columns}[T]
+		\begin{column}{0.50\textwidth}
+			\centering
+			\begin{tikzpicture}
+			\begin{axis}[
+				ybar=12pt, bar width=10pt, width=7.0cm, height=4.4cm, enlarge x limits=0.20,
+				ymin=-0.04, ymax=0.095, ytick={-0.02,0,0.02,0.04,0.06}, ylabel={$\Delta$ mAP50-95 so với exp02},
+				symbolic x coords={D3 cổng,D3 góc cao,C8 tầng hầm}, xtick=data,
+				yticklabel style={/pgf/number format/fixed, /pgf/number format/precision=2, /pgf/number format/use comma},
+				nodes near coords, every node near coord/.append style={font=\footnotesize},
+				nodes near coords style={/pgf/number format/fixed, /pgf/number format/fixed zerofill, /pgf/number format/precision=3, /pgf/number format/use comma, /pgf/number format/showpos},
+				legend style={at={(0.02,0.98)}, anchor=north west, font=\footnotesize, draw=none},
+				legend cell align=left,
+				extra y ticks={0}, extra y tick labels={}, extra y tick style={grid style={black, thin}},
+			]
+				\addplot[fill=barmain, draw=none] coordinates {(D3 cổng,0.011) (D3 góc cao,0.010) (C8 tầng hầm,0.061)};
+				\addplot[fill=conorange, draw=none] coordinates {(D3 cổng,-0.010) (D3 góc cao,-0.007) (C8 tầng hầm,0.026)};
+				\legend{exp06: \textbf{thêm} D7, exp07: \textbf{thay} D3}
+			\end{axis}
+			\end{tikzpicture}
+		\end{column}
+		\begin{column}{0.48\textwidth}
+			\vspace{6pt}
+			\fitfig{0.40}{figures/fig4_9_b0_vs_exp06.jpg}
+			\begin{center}\vspace{-6pt}\footnotesize Khung hình v9 (đông): COCO bắt \textbf{27/54} người,\\exp06 bắt \textbf{51/54}\end{center}
+		\end{column}
+	\end{columns}
+	\vspace{2pt}
+	\begin{itemize}\setlength\itemsep{1pt}\small
+		\item \textbf{Giảm báo nhầm trên nền lạ}: báo nhầm \textit{person} ở v12 800 $\to$ \textbf{346}, tầng hầm 338 $\to$ \textbf{73}.
+		\item AP50 \textit{bicycle} 0,397 $\to$ \textbf{0,529}; thay ảnh cổng (exp07) thì \con{mất $\approx$0,01 ở cổng}.
+	\end{itemize}
+\end{frame}
+
+% =====================================================================
+% NGƯỜI 2: đánh giá, đếm, hệ thống, kết quả
+% =====================================================================
+
+% ---------------------------------------------------------- 7. So sánh mô hình
+\begin{frame}[label=s-sosanh]{So sánh YOLO, RF-DETR, Faster R-CNN}
+	\begin{columns}[T]
+		\begin{column}{0.58\textwidth}
+			\centering
+			\begin{tikzpicture}
+			\begin{axis}[
+				xbar, bar width=7pt, width=5.6cm, height=5.8cm,
+				xmin=0, xmax=0.74, xlabel={mAP50-95, 320 ảnh test},
+				xticklabel style={/pgf/number format/fixed, /pgf/number format/precision=1, /pgf/number format/use comma},
+				ymajorgrids=false, xmajorgrids,
+				ymin=0.4, ymax=9.6, ytick={1,...,9},
+				yticklabels={R-CNN (AlexNet), Fast R-CNN, Faster R-CNN (ImageNet), Faster R-CNN (SoICT),
+					YOLOv8s COCO (B0), YOLOv8m COCO, YOLOv8s exp02, \textbf{YOLOv8s exp06}, RF-DETR Large$^\dagger$},
+				nodes near coords, every node near coord/.append style={font=\footnotesize},
+				nodes near coords style={/pgf/number format/fixed, /pgf/number format/fixed zerofill, /pgf/number format/precision=3, /pgf/number format/use comma},
+			]
+				\addplot[fill=barmute, draw=none, bar shift=0pt] coordinates {(0.042,1) (0.083,2) (0.249,3) (0.273,4)};
+				\addplot[fill=hustprimary!45, draw=none, bar shift=0pt] coordinates {(0.381,5) (0.474,6) (0.518,7)};
+				\addplot[fill=barmain, draw=none, bar shift=0pt] coordinates {(0.560,8)};
+				\addplot[fill=conorange, draw=none, bar shift=0pt] coordinates {(0.599,9)};
+			\end{axis}
+			\end{tikzpicture}\\[-2pt]
+			\src{Mỗi nhánh chấm bằng công cụ riêng.}
+		\end{column}
+		\begin{column}{0.40\textwidth}
+			\textbf{Tốc độ} \src{(RTX 3050 Laptop, batch 1)}
+			\fitbox[0.28]{%
+			\begin{tabular}{lr}
+				\toprule
+				\textbf{Mô hình} & \textbf{FPS}\\
+				\midrule
+				YOLOv8m @960 & \textbf{24,2}\\
+				Faster R-CNN & 14,4\\
+				Fast R-CNN & \con{0,29}\\
+				R-CNN (AlexNet) & \con{0,17}\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{3pt}
+			\begin{itemize}\setlength\itemsep{1pt}\small
+				\item Thay Selective Search bằng RPN: nhanh hơn $\approx$\textbf{49 lần}.
+				\item $^\dagger$RF-DETR cao nhất nhưng \con{lớn gấp 3}, v10 nằm trong train, chưa đo tốc độ.
+			\end{itemize}
+			\takeaway{Chọn exp06: tốt nhất trong nhóm đã đo đủ.}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- 8. Phân tích lỗi
+\begin{frame}{Phân tích lỗi và hướng xử lý}
+	\begin{columns}[T]
+		\begin{column}{0.62\textwidth}
+			\fitfig{0.36}{figures/fig4_5_recall_by_size.png}
+		\end{column}
+		\begin{column}{0.36\textwidth}
+			{\small Recall theo chiều cao hộp người trên test cổng: vật dưới 32\,px là nhóm lỗi lớn nhất.}
+			\vspace{4pt}
+
+			{\small Nhầm \textit{người} $\leftrightarrow$ \textit{xe máy} chỉ $\approx$3\% số xe máy.}
+		\end{column}
+	\end{columns}
+	\vspace{4pt}
+	\fitbox[0.42]{%
+	\begin{tabular}{p{3.0cm}p{6.0cm}p{5.6cm}}
+		\toprule
+		\textbf{Nhóm lỗi} & \textbf{Bằng chứng} & \textbf{Hướng xử lý}\\
+		\midrule
+		Vật nhỏ, ở xa & Recall người dưới 32\,px: \textbf{0,64} (B0: 0,13); từ 48\,px: trên 0,93
+			& imgsz 960; \textbf{đặt vạch ở vùng vật đủ lớn}; SAHI\\
+		Cảnh rất đông & Recall 0,92 $\to$ \textbf{0,80} khi trên 90 vật/ảnh
+			& Tracker giữ track bằng hộp conf thấp\\
+		Xe đạp $\to$ xe máy & 16/59 xe đạp bị nhận nhầm
+			& Thêm ảnh xe đạp: AP50 0,397 $\to$ 0,529\\
+		Báo nhầm vật tĩnh lạ & Lá cọ, chậu cây, cột đèn, thùng rác
+			& Thêm ảnh nền đa dạng (mẫu nền khó)\\
+		\bottomrule
+	\end{tabular}}
+\end{frame}
+
+% ---------------------------------------------------------- 9. Benchmark tracker
+\begin{frame}[label=s-tracker]{Benchmark tracker}
+	\relax{\small Cùng một bộ hộp của exp06, cùng ngưỡng, cùng bộ đếm và vạch: \textbf{chỉ đổi tracker}.
+	So với \textbf{số đếm tay} trên hai đoạn: v12 (30 giây, đông) và v1 (60 giây, thưa).}
+	\vspace{4pt}
+	\fitbox[0.52]{%
+	\begin{tabular}{lccccc}
+		\toprule
+		 & \multicolumn{2}{c}{\textbf{Sai số đếm}} & & & \\
+		\cmidrule(lr){2-3}
+		\textbf{Tracker} & v12 (50 lượt) & v1 (57 lượt) & \textbf{Gộp} & Quay đầu (v12) & \textbf{ms/khung}\\
+		\midrule
+		\textbf{ByteTrack} & 20,0\% & \textbf{3,5\%} & \textbf{11,2\%} & 3 & \textbf{16,1}\\
+		FastTrack & 20,0\% & \textbf{3,5\%} & \textbf{11,2\%} & 5 & 19,7\\
+		TrackTrack & 22,0\% & 5,3\% & 13,1\% & 0 & 54,5\\
+		BoT-SORT (GMC) & 20,0\% & 10,5\% & 15,0\% & 3 & 38,5\\
+		OC-SORT & \textbf{14,0\%} & \con{17,5\%} & 15,9\% & 3 & 33,1\\
+		\bottomrule
+	\end{tabular}}
+	\vspace{4pt}
+	{\small Sai số đếm = $\sum|\text{máy} - \text{tay}| / \sum \text{tay}$ (3 lớp $\times$ 2 chiều); ms: riêng phần tracker.}\par
+	\vspace{3pt}
+	\takeaway{Không tracker nào hơn hẳn; ByteTrack sai số thấp nhất và nhanh nhất: giữ ByteTrack.}
+\end{frame}
+
+% ---------------------------------------------------------- 10. Logic đếm
+\begin{frame}[label=s-dem]{Logic đếm qua vạch}
+	\begin{columns}[T]
+		\begin{column}{0.44\textwidth}
+			{\small Điểm neo \textbf{A} = tâm cạnh đáy hộp (chỗ chạm đất). Khoảng cách có dấu tới vạch $P_1P_2$:}
+			\[ \textstyle d = \frac{(P_2 - P_1) \times (A - P_1)}{\lVert P_2 - P_1 \rVert} \]
+			\fitbox[0.34]{%
+			\begin{tabular}{cll}
+				\toprule
+				\# & \textbf{Điều kiện để tính một lượt} & \textbf{Chặn lỗi}\\
+				\midrule
+				1 & Đi hết qua dải trễ $\pm m$ & hộp rung trên vạch\\
+				2 & Ở phía mới đủ $c$ khung hình & hộp nhảy 1 khung\\
+				3 & Đoạn di chuyển cắt đoạn $P_1P_2$ & đi vòng đầu mút\\
+				4 & Track sống đủ $k$ khung hình & track rác\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{3pt}
+			{\small Lớp của track: \textbf{tổng conf lớn nhất}.}
+		\end{column}
+		\begin{column}{0.54\textwidth}
+			\fitfig{0.50}{figures/fig5_2_counting_logic.png}
+			\vspace{2pt}
+			\begin{itemize}\setlength\itemsep{1pt}\small
+				\item \textbf{Vị trí vạch quan trọng hơn tham số}: chỗ xe chờ, RA \con{18 $\to$ 8} khi đổi $m$; chỗ xe đi đều: \textbf{28 / 28 / 27}.
+				\item So với \texttt{ObjectCounter}: xe máy \textbf{khớp tuyệt đối}.
+			\end{itemize}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- 11. Demo
+\begin{frame}[label=s-demo]{Demo giao diện}
+	\begin{columns}[T]
+		\begin{column}{0.64\textwidth}
+			\includegraphics[width=\textwidth]{figures/gui_counts_row1.jpg}\\[2pt]
+			\fitfig{0.56}{figures/gui_frame.jpg}
+		\end{column}
+		\begin{column}{0.34\textwidth}
+			\begin{center}
+				\href{run:demo_v12.mp4}{\beamerbutton{$\blacktriangleright$\ Mở video demo (45 giây)}}
+			\end{center}
+			\vspace{2pt}
+			\begin{itemize}\setlength\itemsep{2pt}\small
+				\item Chọn mô hình (YOLO, Faster R-CNN, RF-DETR), vẽ vạch và ROI bằng chuột.
+				\item Tạm dừng, đổi tham số, chạy tiếp; xuất CSV.
+				\item \textbf{$\approx$11 fps} trên GPU tích hợp (OpenVINO); $\approx$4 fps chỉ CPU.
+				\item Sai số đếm người: \textbf{35\% $\to$ 8--11\%}.
+			\end{itemize}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- 11b. Lưu lượng
+\begin{frame}[label=s-luuluong]{Lưu lượng tại cổng D3}
+	\begin{columns}[T]
+		\begin{column}{0.56\textwidth}
+			\fitfig{0.74}{figures/fig4_11_traffic.png}
+		\end{column}
+		\begin{column}{0.42\textwidth}
+			\begin{enumerate}\setlength\itemsep{3pt}\small
+				\item \textbf{Giờ đông:} 17:26--17:39, \textbf{77--99 xe} và \textbf{187--206 người} mỗi phút.
+				\item \textbf{Ùn hay thông:} v10 mật độ cao nhất mà lưu lượng thấp hơn v9, v7 $\Rightarrow$ \con{dấu hiệu ùn};
+					v7 99 xe/phút $\Rightarrow$ đông nhưng thông.
+				\item \textbf{Chiều đi:} sáng gần như chỉ VÀO; chiều tối 82--85\% RA. Xe máy chiếm gần hết phương tiện.
+			\end{enumerate}
+			\vspace{2pt}
+			\src{180 giây đầu mỗi video; mỗi khung giờ một lần quay.}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------- 12. Kết luận
+\begin{frame}[label=s-ketluan]{Kết luận và hướng phát triển}
+	\relax{\small\textbf{Kết quả:} bộ dữ liệu 1.175 ảnh từ 16 video, kiểm tra tay toàn bộ; exp06 (YOLOv8s fine-tune)
+	mAP50 \textbf{0,775}, mAP50-95 \textbf{0,560}; hệ thống đếm có giao diện, $\approx$11 fps trên laptop.}
+	\vspace{4pt}
+	\begin{columns}[T]
+		\begin{column}{0.50\textwidth}
+			\textbf{Ba điều rút ra}
+			\begin{enumerate}\setlength\itemsep{2pt}\small
+				\item Fine-tune trên dữ liệu nơi triển khai \textbf{quan trọng hơn} chọn kiến trúc.
+				\item mAP cao nhất \con{chưa chắc} đếm đúng nhất: chỉnh ngưỡng theo sai số đếm.
+				\item Dữ liệu đa dạng: \textbf{cộng thêm}, không thay thế.
+			\end{enumerate}
+		\end{column}
+		\begin{column}{0.48\textwidth}
+			\textbf{\con{Hạn chế}}
+			\begin{itemize}\setlength\itemsep{0pt}\small
+				\item Ground truth lượt qua vạch mới có 2 đoạn ngắn.
+				\item Chưa có cảnh mưa; mỗi cấu hình train một seed.
+			\end{itemize}
+			\vspace{3pt}
+			\textbf{Hướng phát triển}
+			\begin{itemize}\setlength\itemsep{0pt}\small
+				\item Đếm tay thêm video đông (v3, v7, v9, v10).
+				\item Vật nhỏ: imgsz 1280 hoặc SAHI.
+				\item Nhận luồng camera trực tiếp.
+			\end{itemize}
+		\end{column}
+	\end{columns}
+\end{frame}
+
+% =====================================================================
+\hustthankyou
+
+% =====================================================================
+% SLIDE DỰ PHÒNG CHO PHẦN HỎI ĐÁP (không tính vào 10 phút)
+% =====================================================================
+\useStyleHustFull
+\hidePageNumber
+
+\begin{frame}[label=b-nms]{Dự phòng A --- Ngưỡng NMS và dữ liệu công khai}
+	\begin{columns}[T]
+		\begin{column}{0.54\textwidth}
+			\textbf{B0: quét ngưỡng IoU của NMS} \src{(120 ảnh test cổng)}
+			\fitbox[0.40]{%
+			\begin{tabular}{cccccc}
+				\toprule
+				\textbf{IoU NMS} & \textbf{mAP50} & \textbf{mAP50-95} & \textbf{R max xe máy} & \textbf{R xe máy} & \textbf{P xe máy}\\
+				\midrule
+				0,5 & \textbf{0,553} & \textbf{0,341} & 0,829 & 0,447 & \textbf{0,630}\\
+				0,6 & 0,536 & 0,340 & 0,851 & 0,451 & 0,566\\
+				0,7 & 0,512 & 0,333 & 0,861 & 0,458 & 0,474\\
+				0,8 & 0,474 & 0,319 & 0,866 & 0,463 & 0,354\\
+				0,9 & 0,391 & 0,277 & 0,867 & 0,469 & 0,217\\
+				0,95 & 0,293 & 0,217 & 0,867 & \textbf{0,473} & \con{0,145}\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{2pt}
+			{\small R max: recall ở conf 0,001 (trần). R, P: ở conf vận hành 0,065. Hàng 0,7 tái lập đúng số chính thức.
+			\textbf{13\% xe máy không có hộp nào} kể cả ở ngưỡng thấp nhất.}
+		\end{column}
+		\begin{column}{0.44\textwidth}
+			\textbf{Đếm xe máy theo khung hình}
+			\fitbox[0.30]{%
+			\begin{tabular}{lccc}
+				\toprule
+				\textbf{Mô hình} & \textbf{$\Sigma\hat y / \Sigma y$} & \textbf{Sai số} & \textbf{Hộp là người}\\
+				\midrule
+				exp01 (công khai) & 1146 / 1718 & 41,1\% & \con{35,5\%}\\
+				B0 (COCO) & 1180 / 1718 & 37,6\% & 0,8\%\\
+				exp06 (nhóm) & 1439 / 1718 & \textbf{18,2\%} & \textbf{0,5\%}\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{2pt}
+			{\small ``Hộp là người'': hộp xe máy dự đoán trùng (IoU $\ge$ 0,5) một người đi bộ trong nhãn.
+			Không dùng AP cho exp01 vì hộp xe máy của nó bao cả người lái, khác quy ước nhãn của nhóm.}
+		\end{column}
+	\end{columns}
+	\backbtn{s-ban-dau}
+\end{frame}
+
+\begin{frame}[label=b-tracker]{Dự phòng B --- Benchmark tracker chi tiết}
+	\vspace{2pt}
+	\fitbox[0.46]{%
+	\begin{tabular}{lcccccc}
+		\toprule
+		 & \multicolumn{3}{c}{\textbf{v12: VÀO/RA}} & \multicolumn{3}{c}{\textbf{v1: VÀO/RA}}\\
+		\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+		\textbf{Tracker} & Xe máy & Đi bộ & Số track & Xe máy & Đi bộ & Xe đạp\\
+		\midrule
+		ByteTrack & 3/28 & 6/15 & 846 & 34/0 & 22/1 & 0/0\\
+		FastTrack & 2/30 & 8/16 & 815 & 33/0 & 23/1 & 0/0\\
+		TrackTrack & 2/28 & 8/15 & 975 & 32/0 & 21/1 & 0/0\\
+		BoT-SORT (GMC) & 3/28 & 5/16 & 806 & 33/0 & 26/2 & 0/0\\
+		OC-SORT & 1/32 & 8/16 & 718 & 31/0 & 29/1 & 0/0\\
+		\midrule
+		\textbf{Đếm tay} & \textbf{1/32} & \textbf{5/12} & & \textbf{33/0} & \textbf{22/1} & \textbf{1/0}\\
+		\bottomrule
+	\end{tabular}}
+	\vspace{4pt}
+	{\small
+	\begin{itemize}\setlength\itemsep{1pt}
+		\item Cùng ngưỡng cho mọi tracker: track\_high = new\_track = 0,467, track\_low = 0,1, track\_buffer = 60, tắt ReID.
+		\item v1: đầu vạch sát tường nhà bảo vệ, xe rẽ trái cắt đúng đầu mút. 26 lượt ở đây được rà bằng ảnh trước/sau
+			và cộng vào số đếm tay; vạch được nối vào chân tường.
+		\item Mẫu nhỏ: chênh 2--4 lượt giữa các tracker chưa phải khác biệt chắc chắn.
+	\end{itemize}}
+	\backbtn{s-tracker}
+\end{frame}
+
+\begin{frame}{Dự phòng C --- YOLOv8s và YOLO26s}
+	\vspace{4pt}
+	\fitbox{%
+	\begin{tabular}{lll}
+		\toprule
+		 & \textbf{YOLOv8s} & \textbf{YOLO26s}\\
+		\midrule
+		Khối backbone/neck & C2f & C3k2 + C2PSA (self-attention)\\
+		Head & anchor-free, tách nhánh & hai head: o2m và o2o\\
+		Hồi quy hộp & DFL, 16 bin mỗi cạnh & bỏ DFL, hồi quy thẳng\\
+		Hậu xử lý & \textbf{cần NMS} & \textbf{không cần NMS}\\
+		Tham số / GFLOPs & 11,1 M / 64,5 & 10,0 M / 51,9\\
+		Suy luận (ms/ảnh, T4) & \textbf{12,6--13,2} & 14,7--16,8\\
+		Train (s/epoch) & \textbf{15,4} & 23,0\\
+		Epoch tốt nhất & 76 & \textbf{38}\\
+		\bottomrule
+	\end{tabular}}
+	\vspace{6pt}
+	{\small YOLO26s ít hơn 20\% FLOPs nhưng \textbf{chậm hơn 17--27\%} trên T4 (attention tận dụng GPU kém hơn convolution).
+	Chính xác gần như hòa (chênh 0,006); YOLO26s hội tụ nhanh gấp đôi, bỏ được ngưỡng NMS.}
+	\backbtn{s-exp1}
+\end{frame}
+
+\begin{frame}{Dự phòng D --- Vì sao R-CNN và Fast R-CNN kém}
+	\begin{columns}[T]
+		\begin{column}{0.46\textwidth}
+			\fitbox[0.30]{%
+			\begin{tabular}{lccc}
+				\toprule
+				\textbf{Tập} & \textbf{Vùng/ảnh} & \textbf{Recall @0,5} & \textbf{Recall @0,7}\\
+				\midrule
+				Train & 6.723 & 0,939 & 0,486\\
+				Val & 7.879 & 0,925 & 0,438\\
+				Test & 6.968 & 0,930 & \con{0,437}\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{4pt}
+			{\small Ở IoU 0,7, \textbf{chưa tới một nửa} số vật có vùng đề xuất Selective Search đủ khít.
+			Bộ phân loại phía sau không vượt được trần này: mAP75 của Fast R-CNN (0,028) và R-CNN (0,026) gần bằng 0.}
+		\end{column}
+		\begin{column}{0.52\textwidth}
+			\fitbox[0.36]{%
+			\begin{tabular}{lcccc}
+				\toprule
+				\textbf{Mô hình (\%)} & \textbf{TP} & \textbf{Loc} & \textbf{Dup} & \textbf{BG}\\
+				\midrule
+				YOLOv8m NMS 0,5 & 74,0 & 16,4 & 2,4 & 5,8\\
+				YOLOv8m NMS 0,7 & 69,7 & 12,1 & \con{12,4} & 4,6\\
+				Faster R-CNN (SoICT) & \textbf{77,7} & 13,0 & 0,1 & 7,1\\
+				Fast R-CNN & 42,6 & \con{28,5} & 0,2 & \con{28,0}\\
+				R-CNN (AlexNet) & 20,1 & 10,0 & 0,0 & \con{69,8}\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{4pt}
+			{\small R-CNN sinh \textbf{274 hộp mỗi ảnh}, 69,8\% rơi vào nền.}
+		\end{column}
+	\end{columns}
+	\backbtn{s-sosanh}
+\end{frame}
+
+\begin{frame}{Dự phòng E --- Trả lời các câu hỏi của cô}
+	\fitbox[0.78]{%
+	\begin{tabular}{p{4.6cm}p{9.4cm}}
+		\toprule
+		\textbf{Câu hỏi} & \textbf{Trả lời}\\
+		\midrule
+		Có chọn khung hình ``quan trọng'' để đưa vào mô hình không?
+		 & Có, ở hai chỗ. Gán nhãn: 70\% khung hình train chọn theo độ đông, val/test rải đều.
+		   Suy luận: xử lý một khung hình mỗi \texttt{stride}, giữ $\approx$10 khung hình/giây.\\
+		\midrule
+		Vật lúc đầu nhỏ và mờ, vài khung hình sau mới rõ thì xử lý thế nào?
+		 & Tracker giữ ID; lớp bỏ phiếu theo conf trên \emph{cả track}; chỉ đếm track đã sống đủ $k$ khung hình;
+		   đặt vạch ở vùng vật đã đủ lớn; dùng imgsz 960 thay vì 640.\\
+		\midrule
+		Thiết kế tập nhãn ra sao khi thực tế lệch phân phối?
+		 & Thống kê theo instance từng lớp, báo thêm mAP người + xe máy; chia tập theo video;
+		   tự gán nhãn cảnh cổng vì dữ liệu công khai lệch miền; thêm dữ liệu bối cảnh khác theo kiểu \emph{cộng thêm}.\\
+		\midrule
+		Thêm hoặc xóa một lớp nhãn ảnh hưởng thế nào?
+		 & Thiếu lớp \emph{person} (exp01) làm người đi bộ bị nhận thành xe máy.
+		   Bỏ \emph{car}, \emph{large\_vehicle} vì gần như không có trong ROI.
+		   Lớp hiếm \emph{bicycle} có AP dao động mạnh; thêm mẫu (exp06) tăng AP50 từ 0,397 lên 0,529.\\
+		\bottomrule
+	\end{tabular}}
+	\backbtn{s-ketluan}
+\end{frame}
+
+\begin{frame}{Dự phòng F --- Ngưỡng conf khác nhau giữa các kiến trúc}
+	\vspace{4pt}
+	\fitbox[0.45]{%
+	\begin{tabular}{llcccc}
+		\toprule
+		\textbf{Mô hình} & \textbf{Lớp} & \textbf{Ngưỡng} & \textbf{Precision} & \textbf{Recall} & \textbf{F1}\\
+		\midrule
+		Faster R-CNN & person & 0,225 & 0,847 & 0,762 & 0,802\\
+		tinh chỉnh từ SoICT & motorbike & 0,300 & 0,783 & 0,626 & 0,696\\
+		 & bicycle & 0,125 & 0,754 & 0,274 & 0,402\\
+		\midrule
+		YOLOv8m @960 & person & 0,022 & 0,767 & 0,709 & 0,737\\
+		NMS 0,5 & motorbike & 0,050 & 0,669 & 0,576 & 0,619\\
+		 & bicycle & 0,275 & 0,628 & 0,484 & 0,547\\
+		\bottomrule
+	\end{tabular}}
+	\vspace{6pt}
+	{\small Ngưỡng tối ưu của \emph{person} chênh \textbf{khoảng mười lần} giữa hai kiến trúc: không dùng chung
+	một ngưỡng. Luôn kiểm tra ngưỡng tìm được có nằm ở \textbf{biên lưới} không: lưới bắt đầu từ 0,05 trả về đúng 0,050;
+	mở rộng xuống 0,002 cho ngưỡng thật 0,022, F1 0,737 so với 0,716.}
+	\backbtn{s-sosanh}
+\end{frame}
+
+\begin{frame}{Dự phòng G --- Hiệu năng và sai số đếm theo khung hình}
+	\begin{columns}[T]
+		\begin{column}{0.44\textwidth}
+			\textbf{Thời gian mỗi khung hình} \src{(Core Ultra 5, exp06, imgsz 960)}
+			\fitbox[0.30]{%
+			\begin{tabular}{lcc}
+				\toprule
+				\textbf{Công đoạn} & \textbf{Chỉ CPU} & \textbf{GPU Intel}\\
+				\midrule
+				Mô hình + tracker & 175--195 ms & \textbf{$\approx$53 ms}\\
+				Bù rung & $\approx$10 ms & $\approx$7 ms\\
+				Vẽ & $\approx$20 ms & $\approx$18 ms\\
+				\midrule
+				\textbf{Tốc độ} & $\approx$4 fps & \textbf{$\approx$11 fps}\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{4pt}
+			{\small OpenVINO: riêng mô hình 137 $\to$ 32 ms, mAP gần như không đổi (0,5207 $\to$ 0,5202).}
+		\end{column}
+		\begin{column}{0.54\textwidth}
+			\textbf{Sai số đếm theo khung hình} \src{(test cổng, 120 ảnh)}
+			\fitbox[0.42]{%
+			\begin{tabular}{lcccc}
+				\toprule
+				 & \multicolumn{2}{c}{\textbf{person}} & \multicolumn{2}{c}{\textbf{motorbike}}\\
+				\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+				\textbf{Mô hình} & Sai số & Lệch & Sai số & Lệch\\
+				\midrule
+				B0 YOLOv8s & 35,2\% & $-17{,}1\%$ & 34,8\% & $-5{,}7\%$\\
+				B0 YOLO26s & 48,6\% & $-39{,}9\%$ & 32,0\% & $+20{,}1\%$\\
+				exp02 YOLOv8s & 10,8\% & $+9{,}2\%$ & 14,3\% & $+5{,}0\%$\\
+				exp03 YOLO26s & \textbf{8,0\%} & $-5{,}0\%$ & \textbf{13,2\%} & $-3{,}2\%$\\
+				exp04 YOLOv8s & 9,4\% & $-7{,}1\%$ & 16,4\% & $-11{,}4\%$\\
+				exp05 YOLO26s & 8,7\% & $-5{,}8\%$ & 13,5\% & $-4{,}3\%$\\
+				\bottomrule
+			\end{tabular}}
+			\vspace{3pt}
+			{\small exp02 có mAP cao nhất nhưng đếm dư người 9\%: ngưỡng phải chỉnh theo \textbf{sai số đếm}.}
+		\end{column}
+	\end{columns}
+	\backbtn{s-demo}
+\end{frame}
+
+\end{document}

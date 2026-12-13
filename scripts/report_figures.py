@@ -212,13 +212,15 @@ def fig_counting():
     fig, ax = plt.subplots(figsize=(9, 4.4))
     p1, p2 = np.array([0.0, 0.0]), np.array([10.0, 0.0])
     m = 0.6
-    ax.fill_between([0, 10], -m, m, color="#ffe680", alpha=0.7, label="Dải trễ ±m (chưa rõ phía)")
+    # Nhãn dải trễ ghi thẳng lên dải (không dùng legend: legend góc dưới phải từng đè lên chú thích điểm neo).
+    ax.fill_between([0, 10], -m, m, color="#ffe680", alpha=0.7)
     ax.plot(*zip(p1, p2), color="k", lw=2.5)
-    ax.text(-0.2, 0, "P1", ha="right", va="center", fontsize=11)
-    ax.text(10.2, 0, "P2", ha="left", va="center", fontsize=11)
+    ax.text(9.85, 0.32, "dải trễ ±m (chưa rõ phía)", ha="right", va="center", fontsize=10, color="#6b5600")
+    ax.text(-0.2, 0, "P1", ha="right", va="center", fontsize=12)
+    ax.text(10.2, 0, "P2", ha="left", va="center", fontsize=12)
     ax.annotate("", xy=(5, -2.4), xytext=(5, -0.9), arrowprops=dict(arrowstyle="-|>", color="#c8a000", lw=2))
-    ax.text(5.2, -1.8, "phía VÀO (d > m)", color="#8a6d00", fontsize=10)
-    ax.text(0.2, 2.1, "phía RA (d < −m)", color="#555", fontsize=10)
+    ax.text(5.2, -1.8, "phía VÀO (d > m)", color="#8a6d00", fontsize=11)
+    ax.text(5.6, 2.45, "phía RA (d < −m)", color="#555", fontsize=11, va="center")
     # quỹ đạo điểm neo của một xe: đi xuống qua vạch (trục y hướng xuống như ảnh)
     ys = [2.4, 1.6, 0.9, 0.3, -0.4, -1.0, -1.7, -2.4]
     xs = [2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4, 4.8]
@@ -227,20 +229,19 @@ def fig_counting():
     for x_, y_, s in zip(xs, ys, st):
         ax.plot(x_, y_, "o", color="#1f6fb2", ms=6)
         if s:
-            ax.text(x_ - 0.25, y_, s, fontsize=8, ha="right", va="center")
-    ax.annotate("điểm cuối ở phía cũ", xy=(2.8, 0.9), xytext=(5.6, 1.6), fontsize=8,
+            ax.text(x_ - 0.25, y_, s, fontsize=10, ha="right", va="center")
+    ax.annotate("điểm cuối ở phía cũ", xy=(2.8, 0.9), xytext=(5.6, 1.6), fontsize=10,
                 arrowprops=dict(arrowstyle="->", lw=0.8))
-    ax.annotate("điểm đầu ở phía mới\n(đoạn nối phải cắt P1–P2)", xy=(4.0, -1.0), xytext=(6.6, -0.9), fontsize=8,
+    ax.annotate("điểm đầu ở phía mới\n(đoạn nối phải cắt P1–P2)", xy=(4.0, -1.0), xytext=(6.6, -0.9), fontsize=10,
                 arrowprops=dict(arrowstyle="->", lw=0.8))
     # box và điểm neo
-    ax.add_patch(plt.Rectangle((7.6, 1.0), 0.9, 1.4, fill=False, ec="#1f6fb2", lw=1.5))
-    ax.plot(8.05, 2.4, "o", color="#d62728", ms=7)
-    ax.text(8.7, 2.4, "điểm neo = tâm cạnh đáy box", fontsize=8, va="center")
-    ax.set_xlim(-1, 13)
+    ax.add_patch(plt.Rectangle((10.2, 1.0), 0.9, 1.4, fill=False, ec="#1f6fb2", lw=1.5))
+    ax.plot(10.65, 2.4, "o", color="#d62728", ms=7)
+    ax.text(11.3, 2.4, "điểm neo = tâm\ncạnh đáy box", fontsize=10, va="center")
+    ax.set_xlim(-1, 13.5)
     ax.set_ylim(-2.8, 2.8)
     ax.invert_yaxis()
     ax.axis("off")
-    ax.legend(loc="lower right", fontsize=8)
     fig.savefig(OUT / "fig5_2_counting_logic.png")
     plt.close(fig)
 
